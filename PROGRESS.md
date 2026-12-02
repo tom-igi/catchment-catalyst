@@ -519,6 +519,13 @@ database the same, so literally just adding the data")
 
 ## Suggested next steps
 
+- **Next: [ONE-WORKBOOK-PLAN.md](ONE-WORKBOOK-PLAN.md)** (agreed with Tom, 2 December 2026, not started). One
+  master Excel 365 workbook replaces every source-file and Excel-table upload: blue inputs, green outputs
+  worked out by formulas, orange typed-in tables, grey downloaded data. The EA classification facts get a second
+  workbook set out the same way. It's run in four parts, A to D, each started by Tom ("Do part A of
+  ONE-WORKBOOK-PLAN.md"), with Claude stopping only where the plan says. Part A's step 1 proves the server can
+  fill in the grey sheets without damaging the workbook. Excel 365 can be run from WSL (`powershell.exe`, the plan's "Excel on this machine"),
+  so Claude checks the files in Excel itself.
 - **[BUG-REPORT.md](BUG-REPORT.md) (our code): done** (19 November 2026). C1 to C15 are fixed, except C7, which
   waits for the North Devon Biosphere to say whether the EA has corrected Lower River Lew's and Upper River Mere's
   phosphate. Not committed yet, and not published locally (press Publish to see C1, C9 and C13 on the dashboard).
