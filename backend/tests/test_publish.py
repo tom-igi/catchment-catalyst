@@ -5,6 +5,7 @@ import json
 import pytest
 import sqlalchemy as sa
 
+from catalyst import rules
 from catalyst.db import load_schema
 from catalyst.db.sync import apply_changes
 from catalyst.importers.api import catchments, classifications
@@ -21,7 +22,7 @@ SCHEMA = load_schema()
 @pytest.fixture
 def database(engine):
     """Both test catchments, in a North Devon location, with the EA's real
-    classifications and RNAGs for West Okement only."""
+    classifications and RNAGs for West Okement only, and the rules as they start."""
     apply_changes(engine, SCHEMA)
     found, _ = catchments.fetch([WEST_OKEMENT, EAST_OKEMONT], FakeEA())
     with engine.begin() as conn:
@@ -29,6 +30,8 @@ def database(engine):
         conn.execute(sa.text("INSERT INTO locations (name, catchment_ids) VALUES ('North Devon', :ids)"),
                      {"ids": [WEST_OKEMENT, EAST_OKEMONT]})
         classifications.save(conn, SCHEMA, classifications.read(classifications.fetch([3062], FakeEA()), {WEST_OKEMENT}))
+        for table, rows in rules.STARTING_ROWS.items():
+            conn.execute(SCHEMA.metadata.tables[table].insert(), rows)
     return engine
 
 
@@ -102,45 +105,60 @@ def test_ea_data_shows_each_result_coloured_by_its_status(database, tmp_path):
 
 
 def test_land_use_shows_the_river_information_and_habitat(database, tmp_path):
-    with database.begin() as conn:
-        conn.execute(SCHEMA.metadata.tables["habitat_land_use"].insert(),
-                     [{"catchment_id": WEST_OKEMENT, "habitat": "Woodland", "area_ha": 500, "percent_of_catchment": 15.75}])
+    insert(database, "habitat_land_use", [{"catchment_id": WEST_OKEMENT, "habitat": "Woodland", "area_m2": 1_500_000},
+                                          {"catchment_id": WEST_OKEMENT, "habitat": "Farmland", "area_m2": 8_500_000}])
+    location = gather(database)
+    habitat = {row["habitat"]: row for row in figures.Figures(location).habitat(location.catchments[1])}
+    assert location.catchments[1]["id"] == WEST_OKEMENT
+    # Its hectares, its share of the habitat areas added up, and its coverage from the share (Rating Bands).
+    assert (habitat["Woodland"]["area_ha"], habitat["Woodland"]["share"], habitat["Woodland"]["relative_coverage"]) == (150, 15, "Medium")
+    assert habitat["Farmland"]["relative_coverage"] == "High"  # 85%: 60% or more
     page = (publish(database, tmp_path) / "land-use" / WEST_OKEMENT / "index.html").read_text()
     assert f"<td>{WEST_OKEMENT}</td>" in page
-    assert "<td>Woodland</td>" in page
-    assert ">15.8%</td>" in page  # as worked out on upload
+    assert "<td>Woodland</td>" in page and ">15.0%</td>" in page
     page = (publish(database, tmp_path) / "land-use" / EAST_OKEMONT / "index.html").read_text()
     assert "<td>Woodland</td>" not in page
 
 
-def test_river_information_is_the_waterbody_lookups_with_the_eas_otherwise(database, tmp_path):
-    east = next(c for c in gather(database).catchments if c["id"] == EAST_OKEMONT)
-    # As typed in the Waterbody Lookup: names, linked if they're one of the location's catchments.
-    insert(database, "waterbody_figures", [{
-        "catchment_id": WEST_OKEMENT, "catchment_area_ha": 3001.5, "river_length_km": 12.345, "river_system": "Torridge",
-        "upstream_rivers": "None", "downstream_rivers": f"{east['name'].upper()}, Taw / Torridge",
-    }])
+def test_a_habitat_without_bands_has_no_coverage(database):
+    insert(database, "habitat_land_use", [{"catchment_id": WEST_OKEMENT, "habitat": "Bog", "area_m2": 1_000_000}])
+    location = gather(database)
+    (bog,) = figures.Figures(location).habitat(location.catchments[1])
+    assert (bog["share"], bog["relative_coverage"]) == (100, None)
+
+
+def test_river_information_is_the_eas_with_the_waterbody_lookups_river_system(database, tmp_path):
+    insert(database, "waterbody_figures", [{"catchment_id": WEST_OKEMENT, "river_system": "Torridge"}])
+    with database.begin() as conn:  # East Okemont flows into West Okement (it doesn't), and into an estuary
+        conn.execute(sa.text("UPDATE catchments SET downstream_ids = ARRAY[:west, 'GB540805015500'],"
+                             " neighbour_names = '{\"GB540805015500\": \"TAW / TORRIDGE\"}' WHERE id = :east"),
+                     {"west": WEST_OKEMENT, "east": EAST_OKEMONT})
     location = gather(database)
     numbers = figures.Figures(location)
-    info = numbers.river_info(next(c for c in location.catchments if c["id"] == WEST_OKEMENT))
-    assert (info["area_ha"], info["length_km"], info["river_system"]) == (3001.5, 12.345, "Torridge")
-    assert info["upstream"] == [("None", None)]
-    assert info["downstream"] == [(east["name"].upper(), EAST_OKEMONT), ("Taw / Torridge", None)]  # case doesn't matter
+    west, east = (next(c for c in location.catchments if c["id"] == i) for i in (WEST_OKEMENT, EAST_OKEMONT))
+    info = numbers.river_info(west)
+    assert (round(info["area_ha"], 2), info["length_km"], info["river_system"]) == (3174.75, 21.13, "Torridge")  # its area from its outline
+    assert info["upstream"] == []
+    assert info["downstream"] == [("Middle River Okement", None)]  # not imported: named as its EA page names it
+    assert numbers.river_info(east)["downstream"] == [("West Okement", WEST_OKEMENT), ("TAW / TORRIDGE", None)]
+    assert numbers.river_info(east)["river_system"] is None  # not in the Waterbody Lookup
     page = (publish(database, tmp_path) / "land-use" / WEST_OKEMENT / "index.html").read_text()
     assert '<tr><th scope="row">River System</th><td>Torridge</td></tr>' in page
-    assert "<td>3,001.5</td>" in page and "<td>12.35</td>" in page
-    assert f'<a href="../../land-use/{EAST_OKEMONT}/">{east["name"].upper()}</a>' in page
-    # A catchment the Waterbody Lookup doesn't have: the EA's.
-    assert numbers.river_info(east)["area_ha"] == east["area_ha"] and numbers.river_info(east)["river_system"] is None
+    assert "<td>3,174.7</td>" in page and "<td>21.13</td>" in page
+    page = (tmp_path / "north-devon" / "land-use" / EAST_OKEMONT / "index.html").read_text()
+    assert f'<a href="../../land-use/{WEST_OKEMENT}/">West Okement</a>' in page
 
 
-def test_typed_river_names_link_to_the_catchments_they_name():
-    location = collect.Location("Here", "here", [{"id": "A", "name": "Hole Water"}, {"id": "B", "name": "Nadrid  Water"}],
-                                {"A": "Hole Water", "B": "Nadrid  Water"}, [], {})
+def test_rivers_are_named_from_the_catchments_then_their_ea_pages():
+    location = collect.Location("Here", "here", [{"id": "A", "name": "Hole Water"}], {"A": "Hole Water", "B": "Nadrid Water"}, [], {})
     numbers = figures.Figures(location)
-    assert numbers._named_rivers("hole water, Nadrid Water, Sea") == [("hole water", "A"), ("Nadrid Water", "B"), ("Sea", None)]
-    assert numbers._named_rivers("Taw / Torridge") == [("Taw / Torridge", None)]
-    assert numbers._named_rivers(None) == []
+    assert numbers._river_ids(["A", "B", "C", "D"], {"A": "HOLE WATER", "C": "TAW / TORRIDGE"}) == [
+        ("Hole Water", "A"),  # one of the location's: linked
+        ("Nadrid Water", None),  # imported, but in another location
+        ("TAW / TORRIDGE", None),  # not imported: its EA page's name
+        ("D", None),  # nothing to name it by
+    ]
+    assert numbers._river_ids(None) == []
 
 
 def test_rnags_are_listed_as_on_the_original():
@@ -480,9 +498,9 @@ def test_river_status_shows_the_text_risks_interventions_and_ranking(database, t
         "catchment_id": WEST_OKEMENT, "why_failing": "Fish are poor.\n\nThe reasons:\n- Metals\n- Mining",
         "happening_now": "<b>Surveys</b>", "intervention_hypothesis": "Treat the mine water.", "hypothesis_confidence": "Med-High",
     }])
-    insert(database, "sewage_overflow_pressure", [{"catchment_id": WEST_OKEMENT, "year": 2025, "spill_hours": 1500.0, "pressure": "Very High"}])
-    insert(database, "esme_risk_levels", [{"catchment_id": WEST_OKEMENT, "abstraction_sustainability": 4, "running_dry": "Low"}])
-    insert(database, "waterbody_figures", [{"catchment_id": WEST_OKEMENT, "ranking": 7}])
+    insert(database, "storm_overflows", [overflow(2025, "HIGH BICKINGTON", 1000.0), overflow(2025, "YARNSCOMBE", 500.0),
+                                         overflow(2024, "YARNSCOMBE", 9000.0)])  # not the latest year
+    insert(database, "esme_indicators", [{"catchment_id": WEST_OKEMENT, "abstraction_sustainability": 4}])
     here = location_id(database)
     insert(database, "intervention_types", [
         {"location_id": here, "number": 3, "name": "Less metal", "summary_group": "Priority interventions"},
@@ -496,27 +514,51 @@ def test_river_status_shows_the_text_risks_interventions_and_ranking(database, t
     assert "<p>Fish are poor.</p>\n<p>The reasons:</p>\n<ul>\n<li>Metals</li>\n<li>Mining</li>\n</ul>" in page
     assert "&lt;b&gt;Surveys&lt;/b&gt;" in page  # text is shown as typed, never as HTML
     assert "Intervention hypothesis (confidence: Med-High)" in page
+    # 1,500 hours in 2025: above 1,440 (Rating Bands). ESME's 4: Low (Rating Values). No ESME value: no level.
     assert '<li class="risk-very-high"><span class="risk-name">Untreated Sewage</span><span class="risk-level">Very High</span></li>' in page
+    assert '<li class="risk-low"><span class="risk-name">Running Dry</span><span class="risk-level">Low</span></li>' in page
     assert '<li class="risk-none"><span class="risk-name">Modification</span><span class="risk-level"></span></li>' in page
-    assert "Catchment Ranking: 7/2" in page  # of the location's 2 rivers
+    assert "Catchment Ranking: 1/1" in page  # of the location's ranked rivers: East Okemont has no classifications
     assert page.index("PRIORITY INTERVENTIONS") < page.index("Less metal") < page.index("SECONDARY INTERVENTIONS") < page.index("Fish passage")
     assert '<a href="../../intervention-management/#intervention-12">Fish passage</a>' in page  # its page on Intervention Management
     assert '<td class="num">£500,000</td>' in page
     page = (tmp_path / "north-devon" / "river-status" / EAST_OKEMONT / "index.html").read_text()
     assert "Fish are poor" not in page and "Catchment Ranking:</h2>" in page
+    # No overflows in the latest year: 0 hours, as on the original.
+    assert '<li class="risk-very-low"><span class="risk-name">Untreated Sewage</span><span class="risk-level">Very Low</span></li>' in page
+
+
+def facts(*rows: tuple) -> list[dict]:
+    """West Okement's rows in EA Facts: (class item, year, fact name, value, and optionally fact code and set type),
+    each from its own monitoring site."""
+    return [{"catchment_id": WEST_OKEMENT, "class_item": item, "year": year, "site_id": str(site), "fact_set": 1,
+             "fact_code": rest[0] if rest else "CODE", "copy": 1, "fact_name": name,
+             "set_type": rest[1] if len(rest) > 1 else "Site", "value": value}
+            for site, (item, year, name, value, *rest) in enumerate(rows)]
 
 
 def test_ea_data_shows_the_values_and_thresholds(database, tmp_path):
-    insert(database, "ea_scores", [
-        {"catchment_id": WEST_OKEMENT, "measure": "Fish (EQR)", "year": 2022, "value": 0.36, "status": "Good"},
-        {"catchment_id": WEST_OKEMENT, "measure": "Inverts NTAXA (EQR)", "year": 2022, "value": 0.97, "status": "High"},
-        {"catchment_id": WEST_OKEMENT, "measure": "Phosphate (mg/l)", "year": 2022, "value": 0.057, "status": None},
-        {"catchment_id": WEST_OKEMENT, "measure": "Something else", "year": 2022, "value": 1.5, "status": None},
-    ])
-    insert(database, "ea_thresholds", [
-        {"catchment_id": WEST_OKEMENT, "measure": "Fish (EQR)", "poor": 0.03, "moderate": 0.2, "good": 0.4, "high": 0.7},
-    ])
-    scoring = figures.Figures(gather(database)).scoring(WEST_OKEMENT)
+    insert(database, "ea_facts", facts(
+        ("Fish", 2022, "EQR", 0.35), ("Fish", 2022, "EQR", 0.37),  # the average
+        ("Invertebrates", 2022, "NTAXA EQR", 0.97, "NTAXA_EQR"),
+        ("Invertebrates", 2022, "NTAXA EQR", 0.1, "NTAXA_EQR", "Water body"),  # not a site's: not this measure's
+        *[("Phosphate", 2022, "Phosphate", v) for v in (0.05, 0.057, 0.06)],  # the median
+        ("Phosphate", 2019, "Good/Moderate Boundary - mg/l", 0.04),  # an earlier year's boundary
+        ("Phosphate", 2022, "High/Good Boundary - mg/l", 0.03),
+        ("Phosphate", 2022, "Good/Moderate Boundary - mg/l", 0.047), ("Phosphate", 2022, "Good/Moderate Boundary - mg/l", 0.048),
+        ("Phosphate", 2022, "Moderate/Poor Boundary - mg/l", 0.1), ("Phosphate", 2022, "Poor/Bad Boundary - mg/l", 0.5),
+        ("Something else", 2022, "Something", 1.5),
+    ))
+    insert(database, "ea_measures", [rules._measure("Something else", "Something else", 1, "average", 1, "above", fact_name="Something")])
+    numbers = figures.Figures(gather(database))
+    measured = numbers.measured(WEST_OKEMENT)
+    assert measured["Fish (EQR)"].values == {2022: pytest.approx(0.36)} and measured["Fish (EQR)"].statuses == {2022: "Moderate"}
+    assert measured["Phosphate (mg/l)"].values == {2022: 0.057}
+    # Its thresholds: the EA's boundaries in the latest year with them, the largest if there are several.
+    assert measured["Phosphate (mg/l)"].thresholds == {"high": 0.03, "good": 0.048, "moderate": 0.1, "poor": 0.5}
+    assert measured["Phosphate (mg/l)"].statuses == {2022: "Moderate"}  # lower is better: below 0.1, not below 0.048
+    assert measured["Something else"].statuses == {}  # no thresholds: no status
+    scoring = numbers.scoring(WEST_OKEMENT)
     rows = {row.item: row for row in scoring.rows}
     # One measure: shown in the item's row, coloured by the EA's status (Fish was Poor in 2022), as on the original.
     assert "Fish" not in rows
@@ -528,29 +570,94 @@ def test_ea_data_shows_the_values_and_thresholds(database, tmp_path):
     assert items.index("Invertebrates") + 1 == items.index("Inverts NTAXA (EQR)")
     assert rows["Inverts NTAXA (EQR)"].by_year[2022] == figures.Cell("0.97", "High")
     assert rows["Phosphate (mg/l)"].latest.text == "0.057"
-    assert items[-1] == "Something else"  # not on the original: at the bottom
+    assert items[-1] == "Something else"  # not one of the EA's items on the original: at the bottom
     page = (publish(database, tmp_path) / "ea-data" / WEST_OKEMENT / "index.html").read_text()
     assert '<td class="status-poor">0.36</td>' in page
     assert '<td class="status-good">0.40</td>' in page  # a threshold
 
 
+@pytest.mark.parametrize("rule, value, status", [
+    ("at or above", 0.4, "Good"), ("at or above", 0.0299, "Bad"),  # higher is better: Fish
+    ("above", 0.4, "Moderate"), ("above", 0.03, "Bad"),
+    ("below", 0.03, "Good"), ("below", 0.5, "Bad"),  # lower is better: phosphate
+])
+def test_a_values_status_follows_its_measures_rule(rule, value, status):
+    thresholds = {"high": 0.7, "good": 0.4, "moderate": 0.2, "poor": 0.03}
+    if rule == "below":
+        thresholds = {"high": 0.02, "good": 0.04, "moderate": 0.1, "poor": 0.5}
+    assert figures._status(rule, value, thresholds) == status
+
+
+def test_macrophytes_and_phytobenthos_can_be_bad():
+    # The original's colour rule never showed them Bad (POWERBI-BUG-REPORT.md P11, BUG-REPORT.md C8).
+    measures = {m["measure"]: m for m in rules.STARTING_ROWS["ea_measures"]}
+    for name in ("Macrophytes Sub Element (EQR)", "Phytobenthos Sub Element (EQR)"):
+        measure = measures[name]
+        statuses = [figures._status(measure["status_rule"], v, rules.fixed_thresholds(measure)) for v in (0.15, 0.2, 0.21, 0.41)]
+        assert statuses == ["Bad", "Bad", "Poor", "Moderate"]
+
+
+@pytest.mark.parametrize("value, decimals, shown", [(0.4805, 3, 0.481), (0.0465, 3, 0.047), (89.685, 2, 89.69), (0.4804, 3, 0.48)])
+def test_values_are_rounded_with_halves_up(value, decimals, shown):
+    assert figures.rounded(value, decimals) == shown
+
+
+THRESHOLDS = {"high": 0.7, "good": 0.4, "moderate": 0.2, "poor": 0.03}  # Fish's
+
+
+@pytest.mark.parametrize("value, score", [
+    (0.0, 0.0), (0.03, 0.2), (0.115, 0.3), (0.4, 0.6), (0.7, 0.8), (0.85, 0.9), (1.0, 1.0),
+    (1.2, 1.0), (-0.1, 0.0),  # beyond either end
+])
+def test_a_measures_ranking_score_is_on_a_scale_through_its_thresholds(value, score):
+    assert figures.standardised(value, THRESHOLDS, 0, 1) == pytest.approx(score)
+
+
+def test_a_ranking_score_can_be_lower_is_better():
+    phosphate = {"high": 0.02, "good": 0.04, "moderate": 0.1, "poor": 0.5}
+    assert figures.standardised(0.6, phosphate, 0.6, 0) == 0.0
+    assert figures.standardised(0.04, phosphate, 0.6, 0) == pytest.approx(0.6)
+    assert figures.standardised(0.03, phosphate, 0.6, 0) == pytest.approx(0.7)
+    assert figures.standardised(0.0, phosphate, 0.6, 0) == 1.0
+    assert figures.standardised(0.3, {**phosphate, "poor": None}, 0.6, 0) is None  # without every threshold: none
+    assert figures.standardised(0.3, phosphate, None, None) is None  # not in the ranking (pH)
+
+
+def test_the_ranking_adds_the_ecological_points_to_the_average_of_the_parameters(database):
+    insert(database, "ea_facts", facts(("Fish", 2022, "EQR", 0.4)))
+    # East Okemont: Good, with only a High morphology.
+    insert(database, "ea_classifications", [
+        {"catchment_id": EAST_OKEMONT, "item": item, "year": 2022, "cycle": 3, "level": "Element", "status": status}
+        for item, status in [("Ecological", "Good"), ("Morphology", "High")]
+    ])
+    numbers = figures.Figures(gather(database))
+    west = numbers.ranking_parameters(WEST_OKEMENT)
+    assert west["Fish"] == pytest.approx(0.6)  # 0.4 is Good's threshold
+    assert west["Invertebrates"] is None  # no facts
+    assert numbers.ranking_parameters(EAST_OKEMONT) == {
+        "Fish": None, "Invertebrates": None, "Macrophytes and Phytobenthos": None, "Ammonia": None, "Dissolved oxygen": None,
+        "Phosphate": None, "Temperature": None, "pH": None, "Hydrological Regime": None, "Morphology": 0.8,
+    }
+    assert numbers.ranking_score(EAST_OKEMONT) == 3 + 0.8  # Good's 3 points, and the average of the one it has
+    known = [v for v in west.values() if v is not None]
+    assert numbers.ranking_score(WEST_OKEMENT) == pytest.approx(1 + sum(known) / len(known))  # Poor's 1 point
+    assert (numbers.ranking(EAST_OKEMONT), numbers.ranking(WEST_OKEMENT), numbers.ranked()) == (1, 2, 2)
+
+
 @pytest.mark.parametrize("value, shown", [(0.36, "0.36"), (0.2, "0.20"), (100, "100.00"), (0.057, "0.057"), (89.69, "89.69")])
 def test_measured_values_have_at_least_two_decimal_places(value, shown):
-    assert figures.measured(value) == shown
+    assert figures.measured_text(value) == shown
 
 
 def test_land_use_shows_farms_livestock_and_phosphate(database, tmp_path):
     insert(database, "waterbody_figures", [{"catchment_id": WEST_OKEMENT, "number_of_farms": 68}])
     insert(database, "livestock", [
-        {"catchment_id": WEST_OKEMENT, "livestock": "Sheep", "number": 5558, "number_note": None, "density": 150.25,
-         "density_rating": "Medium"},
-        {"catchment_id": WEST_OKEMENT, "livestock": "Dairy cattle", "number": None, "number_note": "Less than 5", "density": 0.3,
-         "density_rating": "Low"},
+        {"catchment_id": WEST_OKEMENT, "livestock": "Sheep", "number": 5558, "number_note": None, "density": 150.25},
+        {"catchment_id": WEST_OKEMENT, "livestock": "Dairy cattle", "number": None, "number_note": "Less than 5", "density": 0.3},
+        {"catchment_id": WEST_OKEMENT, "livestock": "Beef cattle", "number": 900, "number_note": None, "density": 80.5},
     ])
-    insert(database, "livestock_pressure", [{"catchment_id": WEST_OKEMENT, "nitrogen_load": 9000.0, "phosphate_load": 1500.0,
-                                             "nitrogen_and_phosphate_load": 10500.0, "pressure": "Medium"}])
-    insert(database, "esme_risk_levels", [{"catchment_id": WEST_OKEMENT, "runoff_and_infiltration": 2, "runoff": "High"}])
-    insert(database, "habitat_land_use", [{"catchment_id": WEST_OKEMENT, "habitat": "Woodland", "area_ha": 500, "relative_coverage": "High"}])
+    insert(database, "esme_indicators", [{"catchment_id": WEST_OKEMENT, "runoff_and_infiltration": 2}])
+    insert(database, "habitat_land_use", [{"catchment_id": WEST_OKEMENT, "habitat": "Woodland", "area_m2": 5_000_000}])
     insert(database, "phosphate_sources", [
         {"catchment_id": WEST_OKEMENT, "source": source, "year": year, "percent": percent}
         for year in (2025, 2030) for source, percent in [("STW (SWW)", 60.9), ("Livestock", 29.1), ("Arable", 10.0)]
@@ -560,15 +667,23 @@ def test_land_use_shows_farms_livestock_and_phosphate(database, tmp_path):
         for year in (2025, 2030) for source, percent in [("Diffuse", 45.5), ("Continuous", 54.5)]
     ])
     location = gather(database)
+    numbers = figures.Figures(location)
+    # Each kind's density rating (Rating Bands' Livestock density for it): Sheep's Medium is above 100, Beef's High above 80.
+    ratings = {row["livestock"]: row["density_rating"] for row in numbers.livestock(location.catchments[1])}
+    assert ratings == {"Sheep": "Medium", "Dairy cattle": "Low", "Beef cattle": "High"}
+    # The Livestock tile: each density times its Livestock Factors, added up.
+    load = numbers.livestock_load(WEST_OKEMENT)
+    assert load["nitrogen"] == pytest.approx(150.25 * 13 + 0.3 * 110 + 80.5 * 70)
+    assert load["total"] == pytest.approx(150.25 * 16 + 0.3 * 133 + 80.5 * 83) == pytest.approx(9125.4)
     page = (publish(database, tmp_path) / "land-use" / WEST_OKEMENT / "index.html").read_text()
     assert "Number of Farms: 68" in page
     assert '<td class="num" data-sort="5558">5,558</td>' in page
     assert ">150.2</td>" in page  # sheep per km², as APHA gives it
     assert '<td class="num" data-sort="">Less than 5</td>' in page  # APHA gives no number
-    # The Livestock tile is from Livestock Pressure, and Runoff from ESME Risk Levels.
-    assert '<li class="risk-medium"><span class="risk-name">Livestock</span><span class="risk-level">Medium</span></li>' in page
+    # The Livestock tile is from the livestock's load (above 5,000: Low), and Runoff from ESME's indicator (2: High).
+    assert '<li class="risk-low"><span class="risk-name">Livestock</span><span class="risk-level">Low</span></li>' in page
     assert '<li class="risk-high"><span class="risk-name">Runoff</span><span class="risk-level">High</span></li>' in page
-    assert "<td>High</td>" in page  # relative coverage
+    assert "<td>High</td>" in page  # Woodland's relative coverage: 100% of the habitat areas
     assert '<th scope="col" data-type="number" class="num">2030 (%)</th>' in page
     years, groups = figures.Figures(location).phosphate_discharges(WEST_OKEMENT)
     assert years == [2025, 2030]
@@ -576,29 +691,33 @@ def test_land_use_shows_farms_livestock_and_phosphate(database, tmp_path):
 
 
 def test_sewerage_shows_the_properties_plans_and_location_text(database, tmp_path):
-    insert(database, "waterbody_figures", [{"catchment_id": WEST_OKEMENT, "public_sewerage_properties": 54478, "private_sewerage_properties": 467,
-                                           "private_sewerage_per_ha": 0.3592, "private_sewerage_rating": "High"}])
-    insert(database, "sewerage_improvements", [{"catchment_id": WEST_OKEMENT, "site_name": "HIGH BICKINGTON STW", "completion_year": 2035}])
+    insert(database, "waterbody_figures", [{"catchment_id": WEST_OKEMENT, "public_sewerage_properties": 54478, "private_sewerage_properties": 500}])
+    insert(database, "sewerage_improvements", [
+        {"catchment_id": WEST_OKEMENT, "unique_id": "SWW0001", "site_name": "HIGH BICKINGTON STW", "completion_year": 2035},
+        {"catchment_id": WEST_OKEMENT, "unique_id": "SWW0562", "site_name": "OKEHAMPTON STW", "completion_year": 2035},
+        {"catchment_id": WEST_OKEMENT, "unique_id": "SWW0563", "site_name": "OKEHAMPTON STW", "completion_year": 2040},
+    ])
     insert(database, "location_text", [{"location_id": location_id(database), "intermittent_discharges": "When it rains.",
                                         "about_waterbody_dashboard": "Email someone@example.org"}])
     page = (publish(database, tmp_path) / "sewerage" / WEST_OKEMENT / "index.html").read_text()
-    assert "<dt>Properties on Private Sewerage:</dt><dd>467</dd>" in page
+    assert "<dt>Properties on Private Sewerage:</dt><dd>500</dd>" in page
     assert "<dd>54,478</dd>" in page  # with a thousands separator, as on the original
-    assert "<dt>Private sewerage per ha of catchment:</dt><dd>0.36</dd>" in page  # from the Waterbody Lookup's area
-    assert '<li class="risk-high"><span class="risk-name">Sewage (Private)</span><span class="risk-level">High</span></li>' in page
+    assert "<dt>Private sewerage per ha of catchment:</dt><dd>0.16</dd>" in page  # of its 3,174.75 ha, from its outline
+    assert '<li class="risk-medium"><span class="risk-name">Sewage (Private)</span><span class="risk-level">Medium</span></li>' in page
     assert "<td>HIGH BICKINGTON STW</td>" in page
+    assert "<td>OKEHAMPTON STW (SWW0562)</td>" in page and "<td>OKEHAMPTON STW (SWW0563)</td>" in page  # a site with two
     assert "<p>When it rains.</p>" in page
     assert 'Email <a href="mailto:someone@example.org">someone@example.org</a>' in page  # the text under the dashboard
 
 
 def test_the_catchment_dashboard_adds_up_the_location(database, tmp_path):
     # East Okement has a row, but no figure for its farms (or a class): it isn't counted.
-    insert(database, "waterbody_figures", [{"catchment_id": WEST_OKEMENT, "ranking": 1, "number_of_farms": 68},
-                                           {"catchment_id": EAST_OKEMONT, "ranking": 3, "number_of_farms": None}])
+    insert(database, "waterbody_figures", [{"catchment_id": WEST_OKEMENT, "number_of_farms": 68},
+                                           {"catchment_id": EAST_OKEMONT, "number_of_farms": None}])
     insert(database, "habitat_land_use", [
-        {"catchment_id": WEST_OKEMENT, "habitat": "Woodland", "area_ha": 500},
-        {"catchment_id": EAST_OKEMONT, "habitat": "Woodland", "area_ha": 100},
-        {"catchment_id": EAST_OKEMONT, "habitat": "Urban", "area_ha": 200},
+        {"catchment_id": WEST_OKEMENT, "habitat": "Woodland", "area_m2": 5_000_000},
+        {"catchment_id": EAST_OKEMONT, "habitat": "Woodland", "area_m2": 1_000_000},
+        {"catchment_id": EAST_OKEMONT, "habitat": "Urban", "area_m2": 2_000_000},
     ])
     insert(database, "location_text", [{"location_id": location_id(database), "why_failing": "Most rivers are failing."}])
     numbers = figures.Figures(gather(database))
@@ -666,13 +785,13 @@ def test_intervention_management_shows_each_focus_area(database, tmp_path):
     }])
     insert(database, "intervention_types", [
         {"location_id": here, "number": 1, "name": "Investment in STWs (phosphate reduction)", "button": "Sewage treatment works investment",
-         "summary_group": "Priority interventions (not in order of priority)", "summary_rwbs": 2, "summary_cost": 6_000_000,
-         "percent_available": 100, "percent_delivered": 0, "summary_lead": "SWW", "description": "Reduce phosphorus.",
-         "lead_organisation": "South West Water", "progress": "- AMP8 is being delivered", "groups": "Highest Priority\nSecondary Priority"},
+         "summary_group": "Priority interventions (not in order of priority)", "percent_available": 100, "percent_delivered": 0, "summary_lead": "SWW", "description": "Reduce phosphorus.",
+         "lead_organisation": "South West Water", "progress": "- AMP8 is being delivered", "groups": "Highest Priority\nSecondary Priority",
+         "funding_route": "AMP 8-10", "typical_cost": "- Small works: £1m\n- Medium works: £3m", "cost_notes": "**Note:** a broad average"},
     ])
     insert(database, "intervention_types", [  # a separate insert, as it leaves columns out
         {"location_id": here, "number": 2, "name": "Fish data", "summary_group": "Secondary interventions",
-         "summary_rwbs": 1, "summary_cost": 54_000, "percent_available": 0, "percent_delivered": None},
+         "percent_available": 0, "percent_delivered": None},
     ])
     insert(database, "intervention_waterbodies", [
         {"catchment_id": WEST_OKEMENT, "intervention": 1, "group_number": 2, "size": "AMP9", "estimated_cost": 3_000_000,
@@ -683,14 +802,12 @@ def test_intervention_management_shows_each_focus_area(database, tmp_path):
         {"catchment_id": WEST_OKEMENT, "intervention": 2, "group_number": 1, "note": "abandoned mine", "estimated_cost": 6_000,
          "funding_available": 0, "lead": "WRT"},
     ])
-    insert(database, "intervention_unit_costs", [
-        {"location_id": here, "number": 1, "title": "Investment in Sewage Treatment Works", "delivery_lead": "South West Water",
-         "typical_cost": "- Small works: £1m\n- Medium works: £3m"},
-    ])
     numbers = figures.Figures(gather(database))
+    # Each type's No. of RWBs is its waterbodies, and its cost theirs added up.
+    assert [(t["summary_rwbs"], t["summary_cost"]) for t in numbers.intervention_types()] == [(2, 6_000_000), (1, 6_000)]
     priority, secondary = numbers.intervention_summary()
     assert (priority.name, priority.cost, priority.available, priority.to_find) == ("Priority interventions (not in order of priority)", 6_000_000, 6_000_000, 0)
-    assert numbers.intervention_total().cost == 6_054_000 and numbers.intervention_total().to_find == 54_000
+    assert numbers.intervention_total().cost == 6_006_000 and numbers.intervention_total().to_find == 6_000
     assert [(heading, [row["catchment_id"] for row in rows]) for heading, rows in numbers.intervention_waterbodies(1)] == [
         ("Highest Priority", [EAST_OKEMONT]), ("Secondary Priority", [WEST_OKEMENT]),
     ]
@@ -700,12 +817,18 @@ def test_intervention_management_shows_each_focus_area(database, tmp_path):
     assert "under development" not in page
     assert '<div class="focus-body"><p><strong>Starting Position (2025)</strong></p></div>' in page  # --- starts a new box
     assert '<div class="focus-body"><p><strong>Step 1: Deliver</strong></p></div>' in page
-    assert "<h3>1. Investment in Sewage Treatment Works</h3>" in page and "<li>Medium works: £3m</li>" in page
+    # Unit Cost of Interventions: each type with a typical cost (so not Fish data), its words as on Interventions Detail.
+    unit_costs = page[page.index('id="unit-cost-of-interventions"'):page.index('id="intervention-summary"')]
+    assert "<h3>1. Investment in STWs (phosphate reduction)</h3>" in unit_costs and "<li>Medium works: £3m</li>" in unit_costs
+    assert "<p><strong>Intervention:</strong> Reduce phosphorus.</p>" in unit_costs
+    assert "<p><strong>Delivery lead:</strong> South West Water</p>" in unit_costs
+    assert "<p><strong>Funding route:</strong> AMP 8-10</p>" in unit_costs and "a broad average" in unit_costs
+    assert "Fish data" not in unit_costs
     assert '<tr class="part"><th scope="colgroup" colspan="6">Secondary interventions</th></tr>' in page
-    assert "<td class=\"c\">£6m</td>" in page and "<td class=\"c\">£54,000</td>" in page
+    assert "<td class=\"c\">£6m</td>" in page and "<td class=\"c\">£6,000</td>" in page
     assert "<td class=\"c\">Data to follow</td>" in page  # no % delivered yet
     assert "Total: c.£6.0m, of which c.£6.0m available, and c.£0.0m to be found" in page
-    assert "Overall total: c.£6.1m, of which c.£6.0m available, and c.£0.1m to be found" in page
+    assert "Overall total: c.£6.0m, of which c.£6.0m available, and c.£0.0m to be found" in page
     assert '<button type="button" role="tab" id="tab-intervention-1" aria-controls="intervention-1">1. Sewage treatment works investment</button>' in page
     assert '<button type="button" role="tab" id="tab-intervention-2" aria-controls="intervention-2">2. Fish data</button>' in page  # no button text: its name
     assert '<h4 class="group">Highest Priority</h4>' in page

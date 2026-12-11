@@ -25,7 +25,7 @@
 
     <section class="panel dark ranking">
       {% set ranking = figures.ranking(catchment_id) %}
-      {{ heading("Catchment Ranking: %s/%s" % (ranking, figures.rivers()) if ranking else "Catchment Ranking:", info=true, dataset=location.dataset("catchment_rankings")) }}
+      {{ heading("Catchment Ranking: %s/%s" % (ranking, figures.ranked()) if ranking else "Catchment Ranking:", info=true, dataset=location.dataset("catchment_rankings")) }}
       <p>({{ figures.rivers() }} river waterbodies in the {{ location.name }} Catchment)</p>
     </section>
 

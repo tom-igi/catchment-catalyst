@@ -6,30 +6,34 @@ dashboard could use the same data.
 
 Every data table is collected the same way, so a new table's data is ready
 for the pages with no code to write here. Tables about a whole location (keyed
-by location_id) only have the location's own row(s).
+by location_id) only have the location's own row(s). The rules the figures are
+worked out with (catalyst.rules) and each catchment's area (from its boundary)
+are collected too.
 """
 
 from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import sqlalchemy as sa
 from geoalchemy2 import Geometry
 
+from catalyst import rules as rules_tables
 from catalyst.db import Schema
 from catalyst.db.schema import LOCATION_COLUMN, key_column
+from catalyst.importers.api.catchments import area_ha
 
 # Outlines are simplified for the web: corners closer than about 10 m are
 # dropped, and coordinates are rounded to about 1 m.
 SIMPLIFY_DEGREES = 0.0001
 COORDINATE_DECIMALS = 5
 WORDS = {"id": "ID", "ids": "IDs", "ea": "EA", "ha": "(ha)", "km": "(km)", "url": "URL"}
-# Panels whose "i" text is in the Datasets table under this name instead of a table's: Risk Levels is made from
-# several tables, and Catchment Ranking is one column of the Waterbody Lookup. Each is collected as a Dataset with
-# no rows, so its "i" button works like any other.
+# Panels whose "i" text is in the Datasets table under this name instead of a table's: Risk Levels and the
+# Catchment Ranking are worked out from several tables. Each is collected as a Dataset with no rows, so its "i"
+# button works like any other.
 INFO_PANELS = {"risk_levels": "Risk Levels", "catchment_rankings": "Catchment Ranking"}
 
 
@@ -63,11 +67,12 @@ class Dataset:
 class Location:
     name: str
     slug: str  # its folder and web address, e.g. north-devon
-    catchments: list[dict[str, Any]]  # its catchments' details (not their shapes), by name
+    catchments: list[dict[str, Any]]  # its catchments' details (not their shapes, but their area_ha), by name
     names: dict[str, str]  # catchment ID -> name, including upstream/downstream ones outside the location
     datasets: list[Dataset]
     map: dict  # GeoJSON: each catchment's outline and river, for the maps
     id: int | None = None  # its ID in the locations table
+    rules: rules_tables.Rules = field(default_factory=rules_tables.Rules)  # what the figures are worked out with
 
     def catchment_ids(self) -> set[str]:
         return {c["id"] for c in self.catchments}
@@ -106,6 +111,10 @@ def collect(conn: sa.Connection, schema: Schema, location: sa.Row) -> Location:
         )
     linked = {i for c in catchments for i in (c["upstream_ids"] or []) + (c["downstream_ids"] or [])}
     info = _info(conn, schema)
+    try:
+        rules = rules_tables.load(conn, schema)
+    except rules_tables.RulesProblem as e:
+        raise PublishProblem("The rules can't be used as they are: " + " ".join(e.problems)) from None
     return Location(
         name=location.name,
         slug=slug(location.name),
@@ -120,13 +129,16 @@ def collect(conn: sa.Connection, schema: Schema, location: sa.Row) -> Location:
         ],
         map=_map(conn, schema, ids),
         id=location.id,
+        rules=rules,
     )
 
 
 def _catchments(conn: sa.Connection, schema: Schema, ids: list[str]) -> list[dict[str, Any]]:
     table = schema.metadata.tables["catchments"]
     details = [c for c in table.columns if not isinstance(c.type, Geometry)]
-    rows = conn.execute(sa.select(*details).where(table.c.id.in_(ids)).order_by(table.c.name, table.c.id))
+    rows = conn.execute(
+        sa.select(*details, area_ha(table.c.boundary).label("area_ha")).where(table.c.id.in_(ids)).order_by(table.c.name, table.c.id)
+    )
     return [dict(row._mapping) for row in rows]
 
 

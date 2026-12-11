@@ -16,8 +16,26 @@ from .conftest import make_schema
 
 WEST, EAST = "GB108050008080", "GB108050008100"
 HEADINGS = ("catchment_id", "measure", "year", "status", "value")
-SCHEMA = load_schema()
-EA_SCORES = SCHEMA.metadata.tables["ea_scores"]
+# A table filled by Excel upload, like any (an Excel table has no code of its own).
+SCHEMA = make_schema("""
+    extensions: [postgis]
+    tables:
+      catchments:
+        columns:
+          id: {type: text, primary_key: true}
+          name: {type: text}
+          waterbody_type: {type: text}
+    data_tables:
+      scores:
+        filled_by: excel
+        columns:
+          catchment_id: {type: text, primary_key: true, references: catchments.id}
+          measure: {type: text, primary_key: true}
+          year: {type: integer, primary_key: true}
+          status: {type: text}
+          value: {type: double}
+""")
+SCORES = SCHEMA.metadata.tables["scores"]
 
 
 def xlsx(*rows) -> bytes:
@@ -44,15 +62,15 @@ def add_catchments(engine, *ids):
             )
 
 
-def ea_scores(engine) -> list[tuple]:
+def scores(engine) -> list[tuple]:
     with engine.connect() as conn:
-        return [tuple(r) for r in conn.execute(sa.text("SELECT * FROM ea_scores ORDER BY catchment_id, measure, year"))]
+        return [tuple(r) for r in conn.execute(sa.text("SELECT * FROM scores ORDER BY catchment_id, measure, year"))]
 
 
 # --- Reading a file ------------------------------------------------------------
 
 def test_reads_rows_as_the_columns_types():
-    rows = excel.read_upload(EA_SCORES, xlsx(
+    rows = excel.read_upload(SCORES, xlsx(
         ("value", "Catchment_ID ", "measure", "year", "status"),  # any order; case and spaces don't matter
         (0.16, WEST, " Fish ", 2025.0, "Poor"),
         (None, None, "", None, None),  # empty rows are skipped
@@ -65,7 +83,7 @@ def test_reads_rows_as_the_columns_types():
 
 
 def test_every_problem_is_reported_together():
-    found = problems(EA_SCORES, xlsx(
+    found = problems(SCORES, xlsx(
         HEADINGS,
         (WEST, "Fish", "twenty", "Poor", 0.16),
         (WEST, None, 2025, "Poor", "lots"),
@@ -83,23 +101,23 @@ def test_every_problem_is_reported_together():
 
 @pytest.mark.parametrize("headings, expected", [
     (("catchment_id", "measure", "year", "status"), "Missing column(s): value."),
-    (HEADINGS + ("notes",), "Column(s) that aren't in the ea_scores table: notes."),
+    (HEADINGS + ("notes",), "Column(s) that aren't in the scores table: notes."),
     (HEADINGS + ("year",), "The column year appears twice."),
 ])
 def test_the_column_names_must_match_the_table(headings, expected):
-    assert expected in problems(EA_SCORES, xlsx(headings, (WEST,)))
+    assert expected in problems(SCORES, xlsx(headings, (WEST,)))
 
 
 def test_an_empty_file_is_explained():
-    assert "Row 1 of the first sheet should have the column names: catchment_id, measure" in problems(EA_SCORES, xlsx())
+    assert "Row 1 of the first sheet should have the column names: catchment_id, measure" in problems(SCORES, xlsx())
 
 
 def test_a_file_that_isnt_excel_is_explained():
-    assert "This isn't an Excel file (.xlsx)" in problems(EA_SCORES, b"catchment_id,measure\n")
+    assert "This isn't an Excel file (.xlsx)" in problems(SCORES, b"catchment_id,measure\n")
 
 
 def test_text_that_excel_turned_into_a_date_is_caught():
-    found = problems(EA_SCORES, xlsx(HEADINGS, (WEST, datetime.datetime(2026, 1, 2), 2025, None, None)))
+    found = problems(SCORES, xlsx(HEADINGS, (WEST, datetime.datetime(2026, 1, 2), 2025, None, None)))
     assert "Row 2, measure: Excel has turned this into a date or time (2026-01-02)" in found
 
 
@@ -144,8 +162,8 @@ def test_a_download_reads_back_exactly():
         {"catchment_id": WEST, "measure": "Phosphate", "year": 2025, "status": None, "value": 0.013},
         {"catchment_id": WEST, "measure": "=1+1", "year": 2025, "status": None, "value": None},  # text, not a formula
     ]
-    data = excel.write_table(EA_SCORES, rows)
-    assert [r.values for r in excel.read_upload(EA_SCORES, data)] == rows
+    data = excel.write_table(SCORES, rows)
+    assert [r.values for r in excel.read_upload(SCORES, data)] == rows
 
     sheet = load_workbook(io.BytesIO(data)).active
     assert [c.value for c in sheet[1]] == list(HEADINGS)
@@ -154,17 +172,17 @@ def test_a_download_reads_back_exactly():
 
 
 def test_any_table_can_be_downloaded():
-    catchments = SCHEMA.metadata.tables["catchments"]
+    catchments = load_schema().metadata.tables["catchments"]
     assert "boundary" not in [c.name for c in excel.downloadable_columns(catchments)]  # map shapes are left out
     row = {c.name: None for c in excel.downloadable_columns(catchments)} | {
-        "id": WEST, "name": "West\x07 Okement", "area_ha": 3174.75,
+        "id": WEST, "name": "West\x07 Okement", "river_length_km": 21.13,
         "upstream_ids": [], "downstream_ids": [EAST, "GB2"],
         "imported_at": datetime.datetime(2026, 7, 1, 9, 30, tzinfo=datetime.UTC),
     }
     sheet = load_workbook(io.BytesIO(excel.write_table(catchments, [row]))).active
     values = dict(zip((c.value for c in sheet[1]), (c.value for c in sheet[2])))
     assert "boundary" not in values and "river_line" not in values
-    assert (values["id"], values["name"], values["area_ha"]) == (WEST, "West Okement", 3174.75)  # without the control character
+    assert (values["id"], values["name"], values["river_length_km"]) == (WEST, "West Okement", 21.13)  # without the control character
     assert (values["upstream_ids"], values["downstream_ids"]) == (None, f"{EAST}, GB2")
     assert values["imported_at"] == datetime.datetime(2026, 7, 1, 10, 30)  # UK summer time; Excel has no time zones
 
@@ -175,12 +193,12 @@ def test_an_upload_adds_changes_and_deletes_rows(engine):
     apply_changes(engine, SCHEMA)
     add_catchments(engine, WEST, EAST)
     with engine.begin() as conn:
-        conn.execute(EA_SCORES.insert(), [
+        conn.execute(SCORES.insert(), [
             {"catchment_id": WEST, "measure": "Fish", "year": 2025, "status": "Poor", "value": 0.16},
             {"catchment_id": WEST, "measure": "Fish", "year": 2022, "status": "Bad", "value": 0.1},
             {"catchment_id": EAST, "measure": "Fish", "year": 2025, "status": "Good", "value": 0.7},
         ])
-    rows = excel.read_upload(EA_SCORES, xlsx(
+    rows = excel.read_upload(SCORES, xlsx(
         HEADINGS,
         (WEST, "Fish", 2025, "Poor", 0.16),      # unchanged
         (EAST, "Fish", 2025, "Moderate", 0.5),   # changed
@@ -188,42 +206,42 @@ def test_an_upload_adds_changes_and_deletes_rows(engine):
     ))                                           # (WEST, Fish, 2022) is deleted
 
     with engine.begin() as conn:
-        comparison = excel.compare(conn, EA_SCORES, rows)
+        comparison = excel.compare(conn, SCORES, rows)
         assert [r.line for r in comparison.added] == [4]
         assert [(c.row.line, c.columns) for c in comparison.changed] == [(3, ["status", "value"])]
         assert comparison.removed == [{"catchment_id": WEST, "measure": "Fish", "year": 2022, "status": "Bad", "value": 0.1}]
         assert comparison.unchanged == 1
-        excel.replace(conn, EA_SCORES, comparison)
+        excel.replace(conn, SCORES, comparison)
 
-    assert ea_scores(engine) == [
+    assert scores(engine) == [
         (WEST, "Fish", 2025, "Poor", 0.16),
         (EAST, "Fish", 2022, "Good", 0.65),
         (EAST, "Fish", 2025, "Moderate", 0.5),
     ]
     with engine.connect() as conn:
-        assert not excel.compare(conn, EA_SCORES, rows).has_changes
+        assert not excel.compare(conn, SCORES, rows).has_changes
 
 
 def test_catchments_that_dont_exist_are_reported(engine):
     apply_changes(engine, SCHEMA)
     add_catchments(engine, WEST)
-    rows = excel.read_upload(EA_SCORES, xlsx(
+    rows = excel.read_upload(SCORES, xlsx(
         HEADINGS,
         (WEST, "Fish", 2025, None, None),
         ("GB999", "Fish", 2025, None, None),
         ("GB999", "Fish", 2022, None, None),
     ))
     with engine.connect() as conn, pytest.raises(UploadError) as error:
-        excel.compare(conn, EA_SCORES, rows)
+        excel.compare(conn, SCORES, rows)
     assert error.value.problems == ["catchment_id 'GB999' isn't in the catchments table (rows 3, 4)."]
 
 
 def test_the_fingerprint_changes_when_the_table_does(engine):
     apply_changes(engine, SCHEMA)
     add_catchments(engine, WEST)
-    rows = excel.read_upload(EA_SCORES, xlsx(HEADINGS, (WEST, "Fish", 2025, "Poor", 0.16)))
+    rows = excel.read_upload(SCORES, xlsx(HEADINGS, (WEST, "Fish", 2025, "Poor", 0.16)))
     with engine.begin() as conn:
-        before = excel.compare(conn, EA_SCORES, rows).fingerprint
-        assert excel.compare(conn, EA_SCORES, rows).fingerprint == before
-        conn.execute(EA_SCORES.insert().values(catchment_id=WEST, measure="Fish", year=2025, status="Bad"))
-        assert excel.compare(conn, EA_SCORES, rows).fingerprint != before
+        before = excel.compare(conn, SCORES, rows).fingerprint
+        assert excel.compare(conn, SCORES, rows).fingerprint == before
+        conn.execute(SCORES.insert().values(catchment_id=WEST, measure="Fish", year=2025, status="Bad"))
+        assert excel.compare(conn, SCORES, rows).fingerprint != before

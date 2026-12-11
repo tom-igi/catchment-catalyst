@@ -7,70 +7,55 @@
 <meta name="robots" content="noindex, nofollow">
 <title>Your data · Catchment Catalyst</title>
 <style>
-  /* The admin page's home: a left-to-right flow diagram of every table, drawn from the model
-     below (made by diagram.py and app.py), with a details panel for each table, where it can be
-     downloaded. Each source file and each Excel table has its own source on the left, which
-     opens its upload. Between each source and its tables is its transformation: what's done to
-     the data on the way in (formulas for a source file, 1 to 1 for an Excel table), shown with
-     real data when it's clicked. Source files come first, then Excel tables, then downloads.
-     Each table's box has its number, as on the numbered screenshots of the dashboards. Words
-     are kept to a minimum. Above the diagram, the Publish box puts what's been approved on the
-     public dashboards. */
+  /* The admin page's home: a diagram of every table, drawn from the model below (made by
+     diagram.py and app.py): where its data comes from on the left, joined to the table on the
+     right, with a details panel for each table, where it can be downloaded. Each source file and
+     each Excel table has its own source, which opens its upload (a download's, how to update it)
+     and what goes where on the way in: which of the file's columns goes into which of the
+     table's, shown with real rows. The rows are grouped in blocks by what one row of each table
+     is about (diagram.yaml's sections): a location, a catchment (in subgroups by subject), or
+     everything (common to all, then the rules). Each block starts with the table its other rows
+     are about (Locations, Catchments), in black, and each subgroup is a white panel with its name.
+     Words are kept to a minimum. Above the diagram, the Publish box puts what's been approved on
+     the public dashboards.
+
+     The look (Tom chose it from three, 11 December 2026): plain and functional, as on a national
+     science data service. A black top bar, Arial throughout, flat white boxes with grey borders on
+     light grey blocks, bold headings, blue underlined links and a plain green button. Colour is
+     kept for what it means: each box's kind down its left side (downloads blue, source files
+     purple, Excel green), and Catchment ID in red.
+     Focus is a yellow highlight with a black edge, which shows on any background. Light only.
+     base.html, for the admin page's other pages, has the same look. */
   :root {
-    color-scheme: light dark;
-    --bg: #f3f6f7;
+    color-scheme: light;
+    --bg: #ffffff;
     --card: #ffffff;
-    --text: #1c282d;
-    --muted: #5a6a71;
-    --border: #d9e2e5;
-    --api: #0d6b77;
-    --api-soft: #e3f1f3;
-    --excel: #1d6b36;
-    --excel-soft: #e6f4ea;
-    --input: #4b4a9e;
-    --input-soft: #ecebf8;
-    --quiet: #5a6a71;
-    --quiet-soft: #eef2f3;
-    --catchment: #b0245a;
-    --catchment-soft: #fbe9f0;
-    --number: #c2006b;  /* each table's number, as on the numbered screenshots of the dashboards */
-    --warn: #8a5a00;
-    --warn-soft: #fdf3dc;
-    --bad: #b3261e;
-    --bad-soft: #fce8e6;
+    --text: #0b0c0c;
+    --muted: #505a5f;
+    --border: #b1b4b6;
+    --block: #f3f2f1;  /* light grey: behind a block of rows, and other quiet areas */
+    --link: #1d70b8;
+    --link-hover: #003078;
+    --button: #00703c;
+    --button-hover: #005a30;
+    --button-edge: #002d18;
+    --api: #1d70b8;
+    --api-soft: #e8f1f8;
+    --excel: #00703c;
+    --excel-soft: #e6f2eb;
+    --input: #4c2c92;
+    --input-soft: #efebf6;
+    --quiet: #505a5f;
+    --quiet-soft: #f3f2f1;
+    --catchment: #d4351c;
+    --catchment-soft: #fbeae7;
+    --warn-soft: #fff7bf;
+    --bad: #d4351c;
+    --bad-soft: #fbeae7;
     --on-solid: #ffffff;
-    --focus: #2563eb;
-    --shadow: 0 1px 2px rgba(20, 40, 50, .06), 0 3px 10px rgba(20, 40, 50, .05);
-    --panel-shadow: -16px 0 48px rgba(20, 40, 50, .18);
-    --mono: ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #10171a;
-      --card: #172126;
-      --text: #e3ebee;
-      --muted: #9aabb2;
-      --border: #2a383e;
-      --api: #5cc3ce;
-      --api-soft: #163339;
-      --excel: #7fd497;
-      --excel-soft: #16301f;
-      --input: #aeadf2;
-      --input-soft: #23223d;
-      --quiet: #9aabb2;
-      --quiet-soft: #1f2a2f;
-      --catchment: #ff8db4;
-      --catchment-soft: #3a1b27;
-      --number: #d6007a;
-      --warn: #f0c063;
-      --warn-soft: #33280f;
-      --bad: #ff8a80;
-      --bad-soft: #3a1a18;
-      --on-solid: #10171a;
-      --focus: #93b4ff;
-      --shadow: none;
-      --panel-shadow: -16px 0 48px rgba(0, 0, 0, .5);
-    }
+    --focus: #ffdd00;
+    --panel-shadow: -10px 0 30px rgba(11, 12, 12, .16);
+    --mono: Consolas, "Cascadia Mono", ui-monospace, Menlo, monospace;
   }
 
   /* Each fill sets --f (strong) and --f-soft (tint) for whatever it's on. */
@@ -81,16 +66,12 @@
 
   * { box-sizing: border-box; }
   html { -webkit-text-size-adjust: 100%; }
-  body {
-    margin: 0;
-    background: var(--bg);
-    color: var(--text);
-    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 Arial, Helvetica, sans-serif; }
   body.panel-open-narrow { overflow: hidden; }
-  a { color: var(--api); }
+  a { color: var(--link); }
+  a:hover { color: var(--link-hover); }
   button { font: inherit; color: inherit; }
-  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 0; box-shadow: 0 0 0 5px var(--text); }
   .visually-hidden {
     position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
     overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
@@ -101,298 +82,182 @@
   /* Top bar (as on the admin page's other pages) */
   .bar {
     display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px;
-    padding: 12px 16px; background: var(--card); border-bottom: 1px solid var(--border);
+    padding: 14px 16px; background: var(--text); border-bottom: 8px solid var(--link); color: #ffffff;
   }
-  .brand { font-weight: 700; color: var(--text); text-decoration: none; }
-  .brand span { color: var(--api); font-weight: 600; }
-  .who { display: flex; align-items: center; gap: 12px; margin: 0; font-size: .95rem; color: var(--muted); }
-  .link { background: none; border: none; padding: 0; font: inherit; color: var(--api); text-decoration: underline; cursor: pointer; }
-  .message { margin: 0 0 16px; padding: 12px 16px; border-radius: 10px; background: var(--api-soft); }
+  .brand { font-weight: 700; font-size: 1.15rem; color: #ffffff; text-decoration: none; }
+  .brand span { color: var(--border); font-weight: 400; }
+  .who { display: flex; align-items: center; gap: 12px; margin: 0; font-size: .95rem; }
+  .link { background: none; border: none; padding: 0; font: inherit; color: var(--link); text-decoration: underline; cursor: pointer; }
+  .bar .link { color: #ffffff; }
+  .message { margin: 0 0 16px; padding: 12px 16px; border-left: 5px solid var(--button); background: var(--block); }
 
   /* Header */
-  h1 { margin: 10px 0 26px; font-size: 2.1rem; line-height: 1.15; letter-spacing: -.01em; }
-  .pill {
-    display: inline-block; padding: 3px 10px; border-radius: 999px; white-space: nowrap;
-    background: var(--catchment); color: var(--on-solid); font-weight: 700; font-size: .8rem; line-height: 1.4;
-  }
-
+  h1 { margin: 18px 0 24px; font-size: 2.5rem; line-height: 1.1; }
   /* The Publish box: when the dashboards were last published, what's been approved since, and
      the button. On the left, so it can still be seen beside an open panel. */
   .publish {
     display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; max-width: 760px; margin: 0 0 28px;
-    padding: 12px 14px 12px 12px; border: 1px solid var(--border); border-radius: 12px;
-    background: var(--card); box-shadow: var(--shadow);
+    padding: 14px 16px; border: 1px solid var(--border); border-left: 5px solid var(--button); background: var(--card);
   }
-  .publish.is-waiting { background: var(--warn-soft); border-color: var(--warn); }
-  .publish-icon {
-    flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%;
-    background: var(--api-soft); color: var(--api);
-  }
-  .publish.is-waiting .publish-icon { background: var(--card); color: var(--warn); }
+  .publish.is-waiting { border-left-color: var(--focus); }
   .publish-text { flex: 1 1 220px; min-width: 0; line-height: 1.4; }
-  .publish h2 { margin: 0; font-size: 1rem; }
-  .publish p { margin: 2px 0 0; font-size: .92rem; }
-  .publish .publish-waiting { color: var(--warn); font-weight: 650; }
-  .publish .publish-last { color: var(--muted); font-size: .85rem; }
+  .publish h2 { margin: 0; font-size: 1.2rem; }
+  .publish p { margin: 3px 0 0; }
+  .publish .publish-waiting { font-weight: 700; }
+  .publish .publish-last { color: var(--muted); font-size: .92rem; }
   .publish form { margin: 0 0 0 auto; }
   .publish-button {
-    display: inline-flex; align-items: center; gap: 8px; padding: 9px 18px; border: 0; border-radius: 8px;
-    background: var(--api); color: var(--on-solid); font-weight: 700; cursor: pointer; white-space: nowrap;
+    display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px 8px; border: 0; border-radius: 0;
+    background: var(--button); box-shadow: 0 2px 0 var(--button-edge); color: #ffffff; font-size: 1.05rem;
+    cursor: pointer; white-space: nowrap;
   }
-  .publish-button:hover { filter: brightness(1.08); }
-  .publish-button:disabled { cursor: progress; opacity: .7; filter: none; }
+  .publish-button:hover { background: var(--button-hover); }
+  .publish-button:disabled { cursor: progress; opacity: .7; }
 
   /* Input for AI, at the bottom: choose a waterbody, download its data as a text file (ai_input.py). */
-  .ai-input {
-    max-width: 760px; margin: 40px 0 0; padding: 14px 16px 16px; border: 1px solid var(--border); border-radius: 12px;
-    background: var(--card); box-shadow: var(--shadow);
-  }
-  .ai-input h2 { margin: 0; font-size: 1rem; }
-  .ai-input p { margin: 2px 0 0; font-size: .92rem; }
+  .ai-input { max-width: 760px; margin: 40px 0 0; padding: 14px 16px 16px; border: 1px solid var(--border); background: var(--card); }
+  .ai-input h2 { margin: 0; font-size: 1.2rem; }
+  .ai-input p { margin: 3px 0 0; }
   .ai-input form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 12px 0 0; }
-  .ai-input label { font-weight: 650; font-size: .92rem; }
+  .ai-input label { font-weight: 700; }
   .ai-input select {
-    flex: 1 1 260px; min-width: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px;
-    background: var(--card); color: var(--text); font: inherit; font-size: .95rem;
+    flex: 1 1 260px; min-width: 0; padding: 7px 8px; border: 2px solid var(--text); border-radius: 0;
+    background: var(--card); color: var(--text); font: inherit;
   }
-  .ai-input .ai-includes { margin-top: 8px; color: var(--muted); font-size: .85rem; }
+  .ai-input .ai-includes { margin-top: 8px; color: var(--muted); font-size: .9rem; }
   .ai-input .ai-includes:empty { display: none; }
 
   /* ------- The diagram (narrow first: a stacked flow) ------- */
   .flow { position: relative; }
   .wires { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; z-index: 0; }
 
-  .group { margin: 0 0 18px; }
-  .src {
-    position: relative; z-index: 1; display: flex; align-items: center; gap: 11px; width: 100%;
-    padding: 9px 12px 10px 11px; border: 1px solid transparent; border-radius: 12px;
-    background: var(--f-soft); text-align: left; cursor: pointer;
-    transition: opacity .15s, border-color .15s, box-shadow .15s;
-  }
-  .src:hover { border-color: var(--f); }
-  .src.is-selected { border-color: var(--f); box-shadow: 0 0 0 2px var(--f); }
-  .src-action {
-    flex: none; display: inline-flex; align-items: center; gap: 5px; margin-left: auto; padding: 2px 9px 2px 7px; border-radius: 6px;
-    background: var(--f); color: var(--on-solid); font-weight: 700; font-size: .8rem; line-height: 1.4;
-  }
-  .src-action.ghost { background: var(--card); color: var(--f); box-shadow: inset 0 0 0 1.5px var(--f); font-weight: 650; }
-  .src:hover .src-action { filter: brightness(1.08); }
-  .src-waiting { display: block; margin-top: 5px; font-size: .8rem; font-weight: 650; color: var(--warn); }
-  .src-icon {
-    flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%;
-    background: var(--f); color: var(--on-solid);
-  }
-  .src-text { display: block; flex: 1; min-width: 0; line-height: 1.3; }
-  .src-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; }
-  .src-eyebrow { display: block; font-size: .78rem; font-weight: 650; color: var(--f); }
-  .src-name { display: block; font-weight: 650; font-size: .95rem; overflow-wrap: anywhere; }
-  .group.quiet .src { padding: 8px 12px 8px 9px; }
-  .group.quiet .src-icon { width: 30px; height: 30px; background: var(--card); color: var(--quiet); border: 1px solid var(--border); }
-  .group.quiet .src-eyebrow { color: var(--muted); font-weight: 600; }
-  .group.quiet .src-name { font-size: .9rem; font-weight: 600; }
+  .col-head { font-weight: 700; line-height: 1.3; }
 
-  /* A source's transformation: what's done to its data on the way into its tables. Dashed
-     while it's 1 to 1 (nothing changes), as a step kept for later. */
-  .xf-step { position: relative; margin: 0 0 0 30px; padding: 8px 0 0 18px; border-left: 2px solid var(--f); }
-  .xf-step::before { content: ""; position: absolute; left: 0; top: calc(50% + 4px); width: 15px; border-top: 2px solid var(--f); }
-  .xf {
-    position: relative; z-index: 1; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 50px;
-    padding: 7px 10px 7px 7px; border: 1.5px solid var(--f); border-radius: 10px;
-    background: var(--card); text-align: left; cursor: pointer;
+  /* A block of rows (diagram.yaml's sections) on light grey, with its name and what's in it, then
+     its subgroups, each a white panel with its name along the top. --here is the colour behind a
+     box, for the narrow layout's lines. On wide screens the grey and white are drawn behind the
+     grid's rows (.block-bg, .sub-bg). */
+  .block { --here: var(--block); margin: 0 0 24px; padding: 16px 14px 18px; background: var(--block); }
+  .block-head { margin: 0 0 14px; color: var(--muted); line-height: 1.4; }
+  .block-title { margin: 0; color: var(--text); font-size: 1.6rem; line-height: 1.2; }
+  .block-desc { margin: 4px 0 0; }
+  .sub { --here: var(--card); margin: 22px 0 0; padding: 0 12px 4px; background: var(--card); border: 1px solid var(--border); }
+  .sub-head {
+    margin: 0 -12px 16px; padding: 10px 12px 9px; border-bottom: 1px solid var(--border);
+    font-size: 1.15rem; line-height: 1.3;
+  }
+  .block-bg, .sub-bg { display: none; }
+
+  .group { margin: 0 0 18px; }
+
+  /* Where the data comes from, and the tables: flat white boxes, their kind down the left side */
+  .src, .node {
+    position: relative; z-index: 1; display: flex; align-items: center; width: 100%; text-align: left; cursor: pointer;
+    background: var(--card); border: 1px solid var(--border); border-left: 5px solid var(--f); border-radius: 0;
     transition: opacity .15s, border-color .15s, box-shadow .15s;
   }
-  .xf.same { border-style: dashed; background: var(--bg); }
-  .xf:hover { box-shadow: 0 0 0 1px var(--f); }
-  .xf.is-selected { box-shadow: 0 0 0 3px var(--f-soft), 0 0 0 4.5px var(--f); }
-  .xf-icon {
-    flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
-    background: var(--f-soft); color: var(--f);
-  }
-  .xf-text { display: block; min-width: 0; line-height: 1.25; }
-  .xf-eyebrow { display: block; font-size: .74rem; font-weight: 650; color: var(--f); }
-  .xf-name { display: block; font-weight: 650; font-size: .9rem; }
-  .xf-sub { display: block; font-size: .78rem; color: var(--muted); }
+  .src:hover, .node:hover { border-color: var(--text); border-left-color: var(--f); }
+  .src.is-selected, .node.is-selected { border-color: var(--text); border-left-color: var(--f); box-shadow: 0 0 0 2px var(--text); }
+  .src { padding: 8px 12px; }
+  .src-text { display: block; flex: 1; min-width: 0; line-height: 1.3; }
+  .src-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 10px; }
+  .src-eyebrow { display: block; font-size: .85rem; color: var(--muted); }
+  .src-name { display: block; font-weight: 700; overflow-wrap: anywhere; }
+  .src-action { flex: none; margin-left: auto; color: var(--link); font-size: .9rem; text-decoration: underline; text-underline-offset: 2px; }
+  .src:hover .src-action { color: var(--link-hover); text-decoration-thickness: 2px; }
+  .src-waiting { display: inline-block; margin-top: 5px; padding: 0 4px; background: var(--warn-soft); font-size: .85rem; font-weight: 700; }
+  .group.quiet .src-name { font-weight: 400; }
+
+  /* On narrow screens, a source's tables hang under it */
   .tables {
     list-style: none; display: grid; gap: 8px;
-    margin: 0 0 0 30px; padding: 8px 0 0 18px; border-left: 2px solid var(--f);
+    margin: 0 0 0 24px; padding: 8px 0 0 18px; border-left: 2px solid var(--f);
   }
-  .group.quiet .tables { margin-left: 24px; }
   .tables > li { position: relative; display: grid; gap: 6px; }
   .tables > li::before {
     content: ""; position: absolute; left: -18px; top: 50%; width: 15px; border-top: 2px solid var(--f);
   }
   .tables > li:last-child::after {
-    content: ""; position: absolute; left: -21px; top: calc(50% + 2px); bottom: -2px; width: 6px; background: var(--bg);
+    content: ""; position: absolute; left: -21px; top: calc(50% + 2px); bottom: -2px; width: 6px; background: var(--here, var(--bg));
   }
   .tables:empty { display: none; }
-  .also {
-    display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 4px;
-    color: var(--muted); font-size: .88rem;
-  }
-  .also strong { color: var(--text); }
 
   /* A table */
-  .node {
-    position: relative; z-index: 1; display: flex; align-items: center; gap: 11px; width: 100%; min-height: 58px;
-    padding: 9px 14px 9px 10px; text-align: left; cursor: pointer;
-    background: var(--card); border: 1px solid var(--border); border-left: 4px solid var(--f); border-radius: 10px;
-    box-shadow: var(--shadow);
-    transition: opacity .15s, border-color .15s, box-shadow .15s, transform .15s;
-  }
-  .node:hover { border-color: var(--f); transform: translateX(2px); }
-  .node.is-selected { border-color: var(--f); box-shadow: 0 0 0 3px var(--f-soft), 0 0 0 5px var(--f); }
-  .node-icon {
-    flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px;
-    background: var(--f-soft); color: var(--f);
-  }
+  .node { gap: 11px; min-height: 58px; padding: 9px 14px; }
   .node-text { display: block; min-width: 0; }
-  .node-title { display: block; font-weight: 650; font-size: .98rem; line-height: 1.25; overflow-wrap: anywhere; }
-  .node-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; margin-top: 2px; font-size: .8rem; color: var(--muted); }
-  .node-meta .fw { color: var(--f); font-weight: 650; }
-  .node-meta .fw svg { vertical-align: -3px; margin-right: 3px; }
-  .group.quiet .node { min-height: 50px; box-shadow: none; }
+  .node-title { display: block; font-weight: 700; font-size: 1.02rem; line-height: 1.25; overflow-wrap: anywhere; }
+  .node-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; margin-top: 2px; font-size: .85rem; color: var(--muted); }
 
-  /* A table's number, on its box's corner like the numbers on the screenshots of the dashboards
-     (/admin/screenshots), so a number seen there can be found here. */
-  .tnum {
-    position: absolute; top: -10px; left: -11px; z-index: 2;
-    display: grid; place-items: center; min-width: 26px; height: 26px; padding: 0 6px; border-radius: 13px;
-    background: var(--number); color: #ffffff; font-size: .82rem; font-weight: 800; line-height: 1;
-    font-variant-numeric: tabular-nums; box-shadow: 0 0 0 2px var(--bg);
-  }
-  .p-badge.p-number { padding: 5px 12px; background: var(--number); color: #ffffff; }
-  .shots-link { display: flex; align-items: center; gap: 8px; margin: -14px 0 26px; font-size: .92rem; }
-  .shots-link .tnum { position: static; flex: none; box-shadow: none; }
-
-  /* The hub and the dashboard tables */
-  .hub, .dash { flex-direction: column; align-items: stretch; gap: 6px; padding: 14px 16px; }
-  .hub { border: 2px solid var(--catchment); }
-  .hub:hover { border-color: var(--catchment); }
-  .hub.is-selected { box-shadow: 0 0 0 3px var(--catchment-soft), 0 0 0 5px var(--catchment); }
-  .node-top { display: flex; align-items: center; gap: 10px; }
-  .hub .node-title { font-size: 1.25rem; }
-  .hub-icon {
-    flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%;
-    background: var(--catchment); color: var(--on-solid);
-  }
-  .port {
-    align-self: flex-start; margin-left: -16px; padding: 3px 12px 3px 14px; border-radius: 0 999px 999px 0;
-    background: var(--catchment); color: var(--on-solid); font-size: .78rem; font-weight: 700; white-space: nowrap;
-  }
-  .dash .port { background: var(--catchment-soft); color: var(--catchment); }
-
-  .junction {
-    display: flex; flex-direction: column; align-items: center; gap: 2px; margin: 4px 0 12px;
-    color: var(--catchment); font-size: .9rem; text-align: center;
-  }
-  .junction .j-text { color: var(--muted); }
-  .dash-nodes { display: grid; gap: 10px; }
-  .dash-end { display: flex; flex-direction: column; align-items: center; }
-  .dash-end > svg { color: var(--muted); margin: 4px 0; }
-  .dashboard {
-    display: flex; align-items: center; gap: 11px; width: 100%; padding: 12px 14px;
-    border: 1.5px dashed var(--border); border-radius: 12px; color: var(--text);
-  }
-  .dashboard-icon {
-    flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 9px;
-    background: var(--card); color: var(--muted); border: 1px solid var(--border);
-  }
-  .dashboard strong { display: block; line-height: 1.3; }
-  .dashboard span.sub { display: block; font-size: .84rem; color: var(--muted); line-height: 1.4; }
-
-  .house-head { margin: 30px 0 12px; padding-top: 14px; border-top: 1px dashed var(--border); color: var(--muted); font-size: .9rem; }
-  .house-head strong { color: var(--text); }
+  /* The table a block's other rows are about (Locations, Catchments): black, like the top bar. */
+  .node.is-main { min-height: 72px; background: var(--text); border-color: var(--text); color: #ffffff; }
+  .node.is-main:hover { border-color: var(--text); }
+  .node.is-main.is-selected { box-shadow: 0 0 0 3px var(--card), 0 0 0 5px var(--text); }
+  .node.is-main .node-title { font-size: 1.4rem; }
+  .node.is-main .node-meta { color: #d8dadb; }
 
   /* Tracing: fade what isn't connected to the thing under the pointer */
   .flow.tracing [data-node]:not(.on) { opacity: .28; }
 
   .wire { transition: opacity .15s; }
   .wire path { fill: none; stroke-width: 2; stroke-linecap: round; transition: stroke-width .15s; }
-  .wire.t-src path, .wire.t-bridge path { stroke: var(--f); }
-  .wire.t-src circle, .wire.t-bridge circle { fill: var(--f); }
-  .wire.t-hub path, .wire.t-dash path { stroke: var(--catchment); }
-  .wire.t-hub circle, .wire.t-dash circle { fill: var(--catchment); }
-  .wire.t-loc path { stroke: var(--quiet); }
-  .wire.t-loc circle { fill: var(--quiet); }
-  .wire.t-soft path { stroke: var(--muted); stroke-dasharray: 4 5; stroke-width: 1.6; }
-  .wire.t-soft circle { fill: var(--muted); }
+  .wire path { stroke: var(--f); }
+  .wire circle { fill: var(--f); }
   .wire { opacity: .62; }
-  .wire.t-hub { opacity: .5; }
-  .wire.t-soft { opacity: 0; }
   .flow.tracing .wire { opacity: .07; }
-  .flow.tracing .wire.t-soft { opacity: 0; }
   .flow.tracing .wire.on { opacity: 1; }
   .flow.tracing .wire.on path { stroke-width: 3; }
-  .flow.tracing .wire.t-soft.on { opacity: .9; }
-  .flow.tracing .wire.t-soft.on path { stroke-width: 1.8; }
-
-  .col-head { display: flex; align-items: flex-start; gap: 8px; font-size: .92rem; font-weight: 650; color: var(--text); line-height: 1.3; }
-  .col-head .num {
-    flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
-    background: var(--text); color: var(--bg); font-size: .75rem; font-weight: 700;
-  }
-  .col-head .col-text { padding-top: 1px; }
 
   @media (max-width: 959.98px) {
     main { padding: 18px 16px 104px; }
-    h1 { font-size: 1.8rem; margin-bottom: 18px; }
+    h1 { font-size: 1.9rem; margin-bottom: 18px; }
     .wide-only { display: none !important; }
-    .hub-col, .dash-col { margin-bottom: 4px; }
-    .dash-end { margin-top: 0; }
-    .dash-end .dashboard { max-width: 100%; }
   }
 
-  /* ------- Wide: five columns with drawn connectors ------- */
+  /* ------- Wide: where the data comes from, and the tables, with lines between them ------- */
   @media (min-width: 960px) {
     main { padding: 24px 24px 104px; }
     .narrow-only { display: none !important; }
     .flow {
       display: grid;
-      grid-template-columns:
-        minmax(180px, 1.2fr) minmax(20px, .12fr) minmax(124px, .75fr) minmax(20px, .12fr)
-        minmax(170px, 1.3fr) minmax(48px, .5fr) minmax(160px, 1fr) minmax(32px, .2fr) minmax(136px, .9fr);
-      max-width: 1500px;
-      row-gap: 22px;
+      grid-template-columns: minmax(220px, 1fr) minmax(40px, .18fr) minmax(240px, 1.05fr);
+      max-width: 988px;
+      padding: 0 24px 8px;  /* room for the blocks' grey round the boxes */
+      row-gap: 16px;
       align-items: start;
-      padding-bottom: 8px;
+      isolation: isolate;  /* so the blocks' grey can go behind the lines */
     }
-    .col-head { grid-row: 1; align-self: start; }
+    .col-head { grid-row: 1; align-self: start; margin-bottom: 8px; }
     .col-head[data-col="1"] { grid-column: 1; }
     .col-head[data-col="2"] { grid-column: 3; }
-    .col-head[data-col="3"] { grid-column: 5; }
-    .col-head[data-col="4"] { grid-column: 7; }
-    .col-head[data-col="5"] { grid-column: 9; }
     .group { display: contents; }
     .src { grid-column: 1; grid-row: var(--row); align-self: center; }
-    .xf-step { grid-column: 3; grid-row: var(--row); align-self: center; margin: 0; padding: 0; border-left: 0; }
-    .xf-step::before { display: none; }
-    /* Each table beside its own transformation: the list spans the Transformation and Data tables
-       columns, and lines its boxes up with them. */
     .tables {
-      grid-column: 3 / 6; grid-row: var(--row); align-self: center;
-      grid-template-columns: subgrid; row-gap: 10px; column-gap: 0;
-      margin: 0; padding: 0; border-left: 0;
+      grid-column: 3; grid-row: var(--row); align-self: center;
+      row-gap: 10px; margin: 0; padding: 0; border-left: 0;
     }
-    .tables > li { display: contents; }
-    .tables > li > .xf { grid-column: 1; align-self: center; }
-    .tables > li > .table-cell { grid-column: 3; }
     .tables > li::before, .tables > li:last-child::after { display: none; }
-    .group.quiet .tables { margin-left: 0; }
-    .hub-col, .dash-col {
-      grid-row: var(--span); align-self: stretch;
-      display: grid; grid-template-rows: 1fr auto 1fr;
+    /* The blocks and subgroups are drawn behind their rows: the grey reaches 24px past the boxes,
+       a subgroup's white 12px, and each name is at the top of its own row. */
+    .block, .sub { display: contents; }
+    .block-head { grid-column: 1 / 4; grid-row: var(--row); align-self: end; margin: 76px 0 0; }
+    .block.first .block-head { margin-top: 24px; }
+    .block-title { display: inline; margin-right: 10px; }
+    .block-desc { display: inline; margin: 0; }
+    .block-bg {
+      display: block; position: relative; z-index: -1; grid-column: 1 / 4; grid-row: var(--rows); align-self: stretch;
+      margin: 52px -24px -24px; background: var(--block);
     }
-    .hub-col { grid-column: 7; }
-    .dash-col { grid-column: 9; }
-    .hub-col > .hub, .dash-col > .dash-nodes { grid-row: 2; }
-    .dash-col > .dash-end { grid-row: 3; align-self: start; }
-    .dash-end > svg { margin: 6px 0; }
-    .house-head { grid-column: 1 / 6; grid-row: var(--row); margin: 18px 0 0; }
-    .group.quiet .src { align-self: center; }
+    .block.first .block-bg { margin-top: 0; }
+    .block.ends-in-sub .block-bg { margin-bottom: -40px; }
+    .sub-head { grid-column: 1 / 4; grid-row: var(--row); align-self: end; margin: 40px -12px -2px; }
+    .sub-bg {
+      display: block; position: relative; z-index: -1; grid-column: 1 / 4; grid-row: var(--rows); align-self: stretch;
+      margin: 30px -12px -16px; background: var(--card); border: 1px solid var(--border);
+    }
   }
   @media (min-width: 1200px) {
     main { padding: 28px 32px 104px; }
-    .flow { row-gap: 26px; }
+    .flow { row-gap: 20px; }
   }
 
   /* ------- Details panel ------- */
@@ -405,178 +270,180 @@
   }
   .panel.open { transform: none; visibility: visible; transition: transform .18s ease-out; }
   .panel.instant { transition: none !important; }
+  .panel.wide { width: min(960px, 100%); }  /* room for what goes where, and its example rows */
   .panel-bar {
     position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 12px;
     padding: 14px 24px 12px; background: var(--card); border-bottom: 1px solid var(--border);
   }
   .p-badge {
-    display: inline-flex; align-items: center; gap: 8px; min-width: 0; padding: 5px 12px 5px 6px; border-radius: 999px;
-    background: var(--f); color: var(--on-solid); font-weight: 700; font-size: .92rem; line-height: 1.3;
+    display: inline-flex; align-items: center; min-width: 0; padding: 4px 10px;
+    background: var(--f); color: var(--on-solid); font-weight: 700; font-size: .9rem; line-height: 1.3;
   }
-  .p-badge .b-icon { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: rgba(255, 255, 255, .18); flex: none; }
-  .p-badge.quiet { background: var(--quiet-soft); color: var(--quiet); }
-  .p-badge.quiet .b-icon { background: var(--card); }
+  .p-badge.quiet { background: var(--quiet-soft); color: var(--text); }
   .close {
-    flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 8px;
-    background: transparent; border: 1px solid var(--border); cursor: pointer; font-weight: 600; font-size: .9rem;
+    flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px;
+    background: transparent; border: 2px solid var(--text); cursor: pointer;
   }
-  .close:hover { background: var(--bg); }
+  .close:hover { background: var(--block); }
   .panel-inner { padding: 18px 24px 104px; }
-  .panel h2 { margin: 0; font-size: 1.7rem; line-height: 1.2; }
+  .panel h2 { margin: 0; font-size: 2rem; line-height: 1.2; }
   .panel h2:focus { outline: none; }
-  .panel h2:focus-visible { outline: 3px solid var(--focus); outline-offset: 4px; border-radius: 4px; }
+  .panel h2:focus-visible { outline: 3px solid var(--focus); outline-offset: 4px; box-shadow: none; }
   .tech { margin: 4px 0 0; color: var(--muted); font-size: .85rem; }
   .tech code, .panel code { font-family: var(--mono); font-size: .88em; }
   .desc { margin: 12px 0 18px; }
-  .panel h3 { margin: 26px 0 8px; font-size: 1.05rem; display: flex; align-items: baseline; gap: 8px; }
-  .panel h3 .n { font-size: .85rem; color: var(--muted); font-weight: 600; }
+  .panel h3 { margin: 26px 0 8px; font-size: 1.2rem; display: flex; align-items: baseline; gap: 8px; }
+  .panel h3 .n { font-size: .9rem; color: var(--muted); font-weight: 400; }
+  .muted { color: var(--muted); }
 
-  .from { padding: 14px 16px; border-radius: 12px; background: var(--f-soft); border-left: 4px solid var(--f); }
+  .from { padding: 14px 16px; background: var(--block); border-left: 5px solid var(--f); }
   .from p { margin: 6px 0 0; }
   .from p:first-child { margin-top: 0; }
-  .from .muted { color: var(--muted); font-size: .9rem; }
-  .from.same { background: transparent; border: 1.5px dashed var(--f); }
-  .from ol { margin: 6px 0 0; padding-left: 22px; }
-  .from ol li + li { margin-top: 5px; }
+  .from .muted { font-size: .92rem; }
+  .comes-from { margin: -6px 0 18px; }
+  .linkish {
+    padding: 0; border: 0; background: none; color: var(--link); font: inherit; font-weight: 700;
+    text-decoration: underline; text-underline-offset: 2px; cursor: pointer;
+  }
+  .linkish:hover { color: var(--link-hover); }
 
-  /* A transformation, with real data: what comes in, each step done to one waterbody's rows, what goes out. */
-  .panel.wide { width: min(960px, 100%); }
-  .stage { margin-top: 22px; }
-  .stage h3 { margin: 0 0 6px; }
-  .stage h3 .num { flex: none; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%;
-    background: var(--text); color: var(--card); font-size: .78rem; transform: translateY(-1px); }
-  .stage > p { margin: 0 0 8px; font-size: .92rem; }
-  .stage .muted { color: var(--muted); }
-  .mini-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
-  .mini-wrap:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
-  table.mini { border-collapse: collapse; font-size: .82rem; width: max-content; min-width: 100%; }
-  table.mini th, table.mini td { padding: 5px 9px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
-  table.mini th { background: var(--bg); font-weight: 650; white-space: nowrap; }
+  /* What goes where on the way into a table: the file's columns, the table's, and real rows of each. */
+  .goes { margin-top: 30px; padding-top: 4px; border-top: 1px solid var(--border); }
+  .goes > h3 { margin-top: 20px; }
+  .goes > p { margin: 0 0 10px; }
+  .goes h4 { margin: 20px 0 4px; font-size: 1.05rem; }
+  .goes h4 + p { margin: 0 0 8px; font-size: .95rem; }
+  .goes .mini-wrap + p, .goes p + .mini-wrap { margin-top: 6px; }
+  .mini-wrap { overflow-x: auto; }
+  .mini-wrap:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; box-shadow: none; }
+  table.mini { border-collapse: collapse; font-size: .88rem; width: max-content; min-width: 100%; }
+  table.mini th, table.mini td { padding: 6px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
+  table.mini th { border-bottom-color: var(--text); white-space: nowrap; }
   table.mini td { white-space: nowrap; }
   table.mini td.long { white-space: normal; min-width: 200px; max-width: 300px; }
-  table.mini td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-  table.mini tr:last-child td { border-bottom: none; }
-  table.mini tr.ex td { background: var(--f-soft); }
+  table.mini td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  table.mini tr.ex td { background: var(--block); }
   table.mini .blank { color: var(--muted); }
-  .xf-steps { margin: 0; padding-left: 24px; }
-  .xf-steps > li + li { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
-  .xf-steps p { margin: 0; }
-  .eg { margin-top: 6px; padding: 6px 10px; border-radius: 6px; background: var(--card); font-size: .88rem;
-    border: 1px solid var(--border); overflow-wrap: anywhere; }
-  .eg-label { font-weight: 650; color: var(--f); margin-right: 6px; }
-  .eg-value { font-weight: 650; }
-  .eg-to { color: var(--muted); margin: 0 6px; }
+  table.map { width: 100%; border-collapse: collapse; font-size: .92rem; }
+  table.map th { padding: 7px 10px; text-align: left; font-size: .9rem; border-bottom: 1px solid var(--text); }
+  table.map td { padding: 8px 10px 2px; vertical-align: top; border-top: 1px solid var(--border); }
+  table.map td.to-arrow { width: 24px; padding-left: 0; padding-right: 0; color: var(--muted); text-align: center; }
+  table.map tr.how td { padding: 0 10px 9px; border-top: 0; color: var(--muted); font-size: .86rem; }
+  table.map tr.plain td { padding-bottom: 8px; }
+  .map-col { display: block; font-weight: 700; overflow-wrap: anywhere; }
+  .map-col + .map-col { margin-top: 2px; }
+  .map-col .v { margin-left: 6px; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .map-col .v.empty { font-style: italic; }
+  .map-none { color: var(--muted); }
+
   .cmd { display: flex; gap: 8px; align-items: stretch; margin-top: 8px; }
   .cmd code {
-    flex: 1; min-width: 0; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border);
-    background: var(--card); color: var(--text); font-size: .82rem; overflow-wrap: anywhere; line-height: 1.45;
+    flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--border);
+    background: var(--card); color: var(--text); font-size: .85rem; overflow-wrap: anywhere; line-height: 1.45;
   }
   .copy {
-    flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border-radius: 8px;
-    border: 1px solid var(--border); background: var(--card); cursor: pointer; font-weight: 600; font-size: .85rem;
+    flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px;
+    border: 2px solid var(--text); background: var(--card); cursor: pointer; font-size: .9rem;
   }
-  .copy:hover { border-color: var(--f); }
-  .status { min-height: 1.2em; font-size: .82rem; color: var(--muted); }
+  .copy:hover { background: var(--block); }
+  .status { min-height: 1.2em; font-size: .85rem; color: var(--muted); }
   .btn {
-    display: inline-flex; align-items: center; gap: 8px; margin-top: 10px; padding: 9px 14px; border-radius: 8px;
-    background: var(--f); color: var(--on-solid); font-weight: 700; text-decoration: none; overflow-wrap: anywhere;
+    display: inline-flex; align-items: center; gap: 8px; margin-top: 10px; padding: 8px 14px 7px;
+    background: var(--f); box-shadow: 0 2px 0 rgba(0, 0, 0, .45); color: #ffffff; text-decoration: none; overflow-wrap: anywhere;
   }
   .btn svg { flex: none; }
-  .btn:hover { filter: brightness(1.08); }
-  button.btn { border: 0; cursor: pointer; font: inherit; font-weight: 700; }
-  .btn.ghost { background: transparent; color: var(--f); box-shadow: inset 0 0 0 1.5px var(--f); }
+  .btn:hover { filter: brightness(.9); color: #ffffff; }
+  button.btn { border: 0; cursor: pointer; font: inherit; }
+  .btn.ghost { background: var(--block); color: var(--text); box-shadow: 0 2px 0 #929191; }
+  .btn.ghost:hover { background: #dbdad9; filter: none; color: var(--text); }
 
-  /* Updating an Excel table */
+  /* Updating a table or a source file: numbered steps */
   .steps { list-style: none; margin: 0; padding: 0; counter-reset: step; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
-  .steps > li {
-    counter-increment: step; position: relative; padding: 12px 14px 14px 52px;
-    border: 1px solid var(--border); border-radius: 10px;
-  }
+  .steps > li { counter-increment: step; position: relative; padding: 12px 14px 14px 52px; border: 1px solid var(--border); }
   .steps > li::before {
     content: counter(step); position: absolute; left: 14px; top: 11px; display: grid; place-items: center;
-    width: 26px; height: 26px; border-radius: 50%; background: var(--f); color: var(--on-solid); font-weight: 700; font-size: .85rem;
+    width: 26px; height: 26px; border-radius: 50%; background: var(--text); color: #ffffff; font-weight: 700; font-size: .85rem;
   }
-  .step-name { display: block; font-weight: 700; line-height: 1.6; }
-  .steps p, .steps ul { margin: 4px 0 0; font-size: .92rem; }
+  .step-name { display: block; font-weight: 700; font-size: 1.05rem; line-height: 1.6; }
+  .steps p, .steps ul { margin: 4px 0 0; font-size: .95rem; }
   .steps ul { padding-left: 18px; }
   .steps li li + li { margin-top: 3px; }
   .upload-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; }
-  .upload-form input[type=file] { font: inherit; font-size: .9rem; max-width: 100%; }
+  .upload-form input[type=file] { font: inherit; font-size: .92rem; max-width: 100%; }
   .upload-form .btn { margin-top: 0; }
-  .alert { margin: 0 0 16px; padding: 12px 16px; border-radius: 10px; border: 1px solid; }
+  .alert { margin: 0 0 16px; padding: 12px 16px; border-left: 5px solid; }
   .alert p { margin: 4px 0 0; }
   .alert ul { margin: 6px 0 0; padding-left: 20px; }
   .alert.problems { background: var(--bad-soft); border-color: var(--bad); }
   .alert.problems .a-head { color: var(--bad); }
-  .alert.waiting { background: var(--warn-soft); border-color: var(--warn); }
-  .alert.waiting .a-head { color: var(--warn); }
-  .alert .btn { margin-top: 8px; background: var(--warn); }
+  .alert.waiting { background: var(--warn-soft); border-color: var(--text); }
+  .alert .btn { margin-top: 8px; background: var(--text); }
   .get { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 14px; }
   .get .btn { margin-top: 0; }
-  .get p { flex: 1 1 220px; margin: 0; font-size: .88rem; color: var(--muted); }
+  .get p { flex: 1 1 220px; margin: 0; font-size: .9rem; color: var(--muted); }
   .a-head { display: block; font-weight: 700; }
   #panel-body > .alert:first-child, #panel-body > .message:first-child, #panel-body > .from:first-child,
   #panel-body > .steps:first-child { margin-top: 14px; }  /* clear of the title's focus ring */
 
   .chip {
-    display: inline-block; padding: 0 7px; border-radius: 6px; background: var(--quiet-soft); color: var(--text);
-    font-size: .84rem; font-weight: 600; line-height: 1.6; white-space: nowrap;
+    display: inline-block; padding: 0 7px; background: var(--block); color: var(--text);
+    font-size: .85rem; font-weight: 700; line-height: 1.6; white-space: nowrap;
   }
 
-  .hint { margin: 0 0 8px; font-size: .85rem; color: var(--muted); }
-  .sheet-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
-  .sheet { border-collapse: separate; border-spacing: 0; font-size: .85rem; }
+  /* A table's columns, laid out as a sheet: click a column for its details */
+  .hint { margin: 0 0 8px; font-size: .9rem; color: var(--muted); }
+  .sheet-wrap { overflow-x: auto; border: 1px solid var(--border); background: var(--card); }
+  .sheet { border-collapse: separate; border-spacing: 0; font-size: .88rem; }
   .sheet th, .sheet td { border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); white-space: nowrap; }
   .sheet tr > :last-child { border-right: 0; }
   .sheet tbody tr:last-child > * { border-bottom: 0; }
-  .sheet .letters th { padding: 1px 8px; background: var(--quiet-soft); color: var(--muted); font-weight: 500; font-size: .72rem; text-align: center; }
+  .sheet .letters th { padding: 1px 8px; background: var(--block); color: var(--muted); font-weight: 400; font-size: .72rem; text-align: center; }
   .sheet .rownum {
     position: sticky; left: 0; z-index: 1; min-width: 30px; padding: 0 6px; text-align: center;
-    background: var(--quiet-soft); color: var(--muted); font-weight: 500; font-size: .72rem;
+    background: var(--block); color: var(--muted); font-weight: 400; font-size: .72rem;
   }
   .sheet .labels th { padding: 0; vertical-align: top; text-align: left; }
   .col-btn {
-    display: block; width: 100%; min-width: 96px; padding: 7px 12px 6px; border: 0; border-radius: 0; background: var(--card);
+    display: block; width: 100%; min-width: 96px; padding: 7px 12px 6px; border: 0; background: var(--card);
     text-align: left; cursor: pointer; line-height: 1.3; box-shadow: inset 0 -3px 0 transparent;
   }
-  .col-btn:hover { background: var(--bg); }
+  .col-btn:hover { background: var(--block); }
   .col-btn[aria-pressed="true"] { background: var(--f-soft); box-shadow: inset 0 -3px 0 var(--f); }
   .col-btn .c-label { display: flex; align-items: center; gap: 5px; font-weight: 700; }
-  .col-btn .c-type { display: block; font-size: .74rem; color: var(--muted); font-weight: 400; }
+  .col-btn .c-type { display: block; font-size: .75rem; color: var(--muted); font-weight: 400; }
   .col-btn.cid { background: var(--catchment); color: var(--on-solid); }
   .col-btn.cid .c-type { color: inherit; opacity: .85; }
   .col-btn.cid[aria-pressed="true"] { box-shadow: inset 0 -4px 0 var(--text); }
   .sheet td { padding: 7px 12px; max-width: 240px; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-family: var(--mono); font-size: .8rem; }
-  .sheet td.cid { color: var(--catchment); font-weight: 600; }
+  .sheet td.cid { color: var(--catchment); font-weight: 700; }
   .sheet td.on { background: var(--f-soft); color: var(--text); }
 
-  .col-card { margin-top: 10px; padding: 12px 14px; border-radius: 10px; background: var(--bg); border: 1px solid var(--border); }
+  .col-card { margin-top: 10px; padding: 12px 14px; background: var(--block); border-left: 5px solid var(--border); }
   .cc-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
-  .cc-head strong { font-size: 1.02rem; }
+  .cc-head strong { font-size: 1.05rem; }
   .cc-head code { color: var(--muted); }
   .col-card p { margin: 6px 0 0; }
-  .col-card .ex { font-size: .88rem; color: var(--muted); }
+  .col-card .ex { font-size: .9rem; color: var(--muted); }
   .col-card .ex code { color: var(--text); overflow-wrap: anywhere; }
   .flags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-  .flag { padding: 1px 8px; border-radius: 6px; font-size: .78rem; font-weight: 600; background: var(--card); border: 1px solid var(--border); color: var(--muted); }
+  .flag { padding: 1px 8px; font-size: .8rem; font-weight: 700; background: var(--card); border: 1px solid var(--border); color: var(--muted); }
   .flag.cid { background: var(--catchment-soft); border-color: transparent; color: var(--catchment); }
 
   .jump {
-    display: inline-flex; align-items: center; gap: 7px; padding: 5px 10px 5px 6px; border-radius: 8px; cursor: pointer;
-    background: var(--card); border: 1px solid var(--border); border-left: 4px solid var(--f); font-weight: 650; font-size: .88rem;
+    display: inline-flex; align-items: center; gap: 7px; padding: 5px 10px 5px 8px; cursor: pointer;
+    background: var(--card); border: 1px solid var(--border); border-left: 5px solid var(--f); font-weight: 700; font-size: .9rem;
     text-align: left; line-height: 1.3;
   }
-  .jump:hover { border-color: var(--f); }
-  .jump .j-icon { display: grid; place-items: center; color: var(--f); }
+  .jump:hover { border-color: var(--text); border-left-color: var(--f); }
   .jumps { display: flex; flex-wrap: wrap; gap: 6px; }
   .link-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
-  .link-row .via { font-size: .85rem; color: var(--muted); }
-  .none { color: var(--muted); font-size: .9rem; margin: 0; }
+  .link-row .via { font-size: .88rem; color: var(--muted); }
+  .none { color: var(--muted); font-size: .92rem; margin: 0; }
 
   @media (max-width: 640px) {
     .panel-bar { padding: 12px 16px 10px; }
     .panel-inner { padding: 16px 16px 104px; }
-    .panel h2 { font-size: 1.45rem; }
+    .panel h2 { font-size: 1.6rem; }
     .p-badge { font-size: .85rem; }
   }
   @media (prefers-reduced-motion: reduce) {
@@ -597,9 +464,6 @@
   <h1>Your data</h1>
 
   <section class="publish{% if publishing.waiting %} is-waiting{% endif %}" aria-labelledby="publish-title">
-    <span class="publish-icon" aria-hidden="true">
-      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M4 3h6a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3h6a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 12h6a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-6a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1zM4 16h6a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1z"/></svg>
-    </span>
     <div class="publish-text">
       <h2 id="publish-title">Public dashboard</h2>
       {% if publishing.waiting %}
@@ -621,11 +485,6 @@
       <button class="publish-button">Publish</button>
     </form>
   </section>
-
-  <p class="shots-link">
-    <span class="tnum" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 17-5-5-9 8"/></svg></span>
-    <a href="/admin/screenshots">Numbered screenshots</a>
-  </p>
 
   <section class="flow" id="flow" aria-labelledby="flow-title">
     <h2 class="visually-hidden" id="flow-title">The tables, from where their data comes from to the dashboards</h2>
@@ -679,39 +538,28 @@
 /* ---------- What each way of filling a table is called ---------- */
 
 const FILLS = {
-  api: { word: "Downloaded", long: "API", icon: "cloud" },
-  input: { word: "Source file", long: "Source file", icon: "file" },
-  excel: { word: "Excel upload", long: "Excel", icon: "sheet", tag: "Excel" },
-  command: { word: "Database command", long: "Changed with a database command", icon: "terminal" },
-  admin: { word: "Admin page", long: "Kept by the admin page", icon: "window" },
+  api: { word: "Downloaded", long: "API" },
+  input: { word: "Source file", long: "Source file" },
+  excel: { word: "Excel upload", long: "Excel", tag: "Excel" },
+  command: { word: "Database command", long: "Changed with a database command" },
+  admin: { word: "Admin page", long: "Kept by the admin page" },
 };
-const QUIET = { command: true, admin: true };  // housekeeping: no data comes in, so no transformation
-// "#catchments" opens a table's details, "#from-catchments" where its data comes from (for an
-// Excel table, "#upload-ea_scores", its upload; for a source file, "#upload-apha_livestock") and
-// "#transform-catchments" what's done to the data on the way in. Names can't have a "-".
+const QUIET = { command: true, admin: true };  // housekeeping: no data comes in, so nothing goes where
+// "#catchments" opens a table's details, and "#from-catchments" where its data comes from and what
+// goes where (for an Excel table, "#upload-ea_scores", with its upload; for a source file,
+// "#upload-apha_livestock"). "#transform-catchments", from before, opens where its data comes from
+// too. Names can't have a "-".
 const FROM_HASH = "from-", UPLOAD_HASH = "upload-", TRANSFORM_HASH = "transform-";
-const HASH_VIEWS = [[FROM_HASH, "source"], [UPLOAD_HASH, "source"], [TRANSFORM_HASH, "transform"]];
+const HASH_VIEWS = [[FROM_HASH, "source"], [UPLOAD_HASH, "source"], [TRANSFORM_HASH, "source"]];
 const canUpload = t => fillOf(t) === "excel" && !!t.update;
 const fillOf = t => (FILLS[t.fill] ? t.fill : "command");
 
 const ICONS = {
-  cloud: "M12 13v8M8 17l4 4 4-4M4.39 15.27A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.44 8.28",
-  sheet: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM3 9h18M3 15h18M9 9v12M15 9v12",
-  file: "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h6",
-  terminal: "M4 17l6-6-6-6M12 19h8",
-  window: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM3 9h18M6.5 6.5h.01M9.5 6.5h.01",
-  drop: "M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z",
-  dashboard: "M4 3h6a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3h6a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 12h6a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-6a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1zM4 16h6a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1z",
   copy: "M10 8h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2zM16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3",
-  check: "M20 6 9 17l-5-5",
-  right: "M5 12h14M13 6l6 6-6 6",
   down: "M12 4v15M6 13l6 6 6-6",
   download: "M12 3v12M7 10l5 5 5-5M5 21h14",
-  upload: "M12 15V3M7 8l5-5 5 5M5 21h14",
   key: "M10.5 13.5a4 4 0 1 1-5.66 5.66 4 4 0 0 1 5.66-5.66zM10.5 13.5 19 5M15.5 8.5l2.5 2.5M18 6l2 2",
   link: "M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71",
-  same: "M5 9h14M5 15h14",
-  reshape: "M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5",
 };
 
 /* ---------- Small helpers (all model text goes in with textContent) ---------- */
@@ -771,134 +619,75 @@ function makePlan(model) {
   const tables = ((model && model.tables) || []).filter(t => t && typeof t.name === "string");
   const byName = new Map(tables.map(t => [t.name, t]));
   const links = ((model && model.links) || []).filter(l => l && byName.has(l.from) && byName.has(l.to));
-  const isIdLink = l => l.kind === "id" || l.kind === "list";
 
-  // The hub is the table most ID links point to (not counting a table's links to itself).
-  const score = new Map();
-  for (const l of links) if (l.from !== l.to && isIdLink(l)) score.set(l.to, (score.get(l.to) || 0) + 1);
-  let hub = null, best = 0;
-  for (const t of tables) { const s = score.get(t.name) || 0; if (s > best) { hub = t; best = s; } }
-
-  // Dashboard tables: core tables that hold a list of the hub's IDs (each row is a dashboard).
-  const dash = hub ? tables.filter(t => t !== hub && t.kind !== "data" &&
-    links.some(l => l.from === t.name && l.to === hub.name && l.kind === "list")) : [];
-  const onDash = new Set(dash.map(t => t.name));
-
-  // Every other table is in a row starting from where its data comes from (its "source"), which
-  // opens how it's updated. Tables downloaded by the same command share a source, as do tables
-  // worked out from the same source file; every other table has its own. The hub's source is on
-  // the left too, joined to the hub by a line.
+  // Every table is in a row starting from where its data comes from (its "source"), which opens how
+  // it's updated and what goes where. Tables downloaded by the same command share a source, as do
+  // tables worked out from the same source file; every other table has its own.
   const inputs = new Map(((model && model.inputs) || []).filter(i => i && typeof i.name === "string").map(i => [i.name, i]));
   const groups = [];
   const sources = new Map();  // table name -> its group
   for (const t of tables) {
-    if (onDash.has(t.name)) continue;
     const fill = fillOf(t);
     const key = fill === "api" && t.command ? "command|" + t.command
       : fill === "input" && inputs.has(t.input) ? "input|" + t.input : "table|" + t.name;
     let g = groups.find(x => x.key === key);
     if (!g) {
-      const n = groups.length, quiet = !!QUIET[fill];
-      g = { key, id: "src:g" + n, order: n, fill, quiet,
+      const n = groups.length;
+      g = { key, id: "src:g" + n, order: n, fill, quiet: !!QUIET[fill], section: t.section, subgroup: t.subgroup || null,
             source: fill === "api" ? (t.source || null) : null,
             input: fill === "input" ? (inputs.get(t.input) || null) : null,
-            members: [], tables: [], feedsHub: false };
+            members: [] };
       groups.push(g);
     }
-    g.members.push(t);  // every table it fills
-    if (t === hub) g.feedsHub = true;
-    else g.tables.push(t);  // the ones in the column next to it
+    g.members.push(t);  // every table it fills, in the column next to it
     sources.set(t.name, g);
   }
-  const hubGroup = hub ? sources.get(hub.name) : null;
-  // Source files first, then Excel uploads, then downloads (the hub's first among them, so its line is short).
-  const rank = g => ({ input: 0, excel: 1, api: 2, command: 3 }[g.fill] ?? 4) * 2 + (g === hubGroup ? 0 : 1);
-  groups.sort((a, b) => rank(a) - rank(b) || a.order - b.order);
-  const main = groups.filter(g => !g.quiet);
-  const house = groups.filter(g => g.quiet);
-  main.forEach((g, i) => { g.row = 2 + i; });
-  const houseRow = 2 + main.length;
-  house.forEach((g, i) => { g.row = houseRow + 1 + i; });
 
-  // Lines: source -> transformation -> table (or hub), table -> hub (by ID), dashboard table -> hub,
-  // and faint others. Housekeeping has no transformation, so its lines go straight to the table.
-  const wires = [];
-  const addWire = (type, a, b, extra) => { wires.push(Object.assign({ id: "w" + wires.length, type, a, b }, extra || {})); };
-  // Each table has its own transformation, between its source and it (housekeeping has none).
-  const xfOf = t => (t && t.transform && !QUIET[fillOf(t)] ? "xf:" + t.name : null);
-  for (const g of groups) {
-    for (const t of g.tables) {
-      const xf = xfOf(t);
-      if (xf) addWire("src", g.id, xf, { fill: g.fill });
-      addWire("src", xf || g.id, "tbl:" + t.name, { fill: g.fill });
+  // The rows are grouped in blocks, diagram.yaml's sections, in their order: a row is in the block of the
+  // first table it fills, and in its subgroup if it's in one. Each block has a row for its name, then its
+  // own rows, then each subgroup's: a row for its name, then its rows.
+  const blocks = [];
+  for (const sec of (model && model.sections) || []) {
+    const mine = groups.filter(g => g.section === sec.title);
+    if (!mine.length) continue;
+    const own = mine.filter(g => !g.subgroup);
+    const subs = own.length ? [{ title: null, groups: own }] : [];
+    for (const s of sec.subgroups || []) {
+      const theirs = mine.filter(g => g.subgroup === s.title);
+      if (theirs.length) subs.push({ title: s.title, groups: theirs });
     }
+    blocks.push({ title: sec.title, description: sec.description || "", groups: mine, subs });
   }
-  if (hubGroup) {
-    const xf = xfOf(hub);
-    if (xf) addWire("src", hubGroup.id, xf, { fill: hubGroup.fill });
-    addWire("bridge", xf || hubGroup.id, "tbl:" + hub.name, { fill: hubGroup.fill });
-  }
-  const seen = new Set();
-  const hubLabels = new Map();
-  const dashLabels = new Map();
-  for (const l of links) {
-    if (l.from === l.to) continue; // e.g. upstream / downstream: shown in the details only
-    const toHub = hub && l.to === hub.name && isIdLink(l);
-    // A data table about a whole location, linked by its ID to a dashboard table (Locations).
-    const toDash = onDash.has(l.to) && l.kind === "id" && byName.get(l.from).kind === "data";
-    const type = toHub ? (onDash.has(l.from) ? "dash" : "hub") : toDash ? "loc" : "soft";
-    const k = type + "|" + l.from + "|" + l.to;
-    if (seen.has(k)) continue;
-    seen.add(k);
-    const label = columnLabel(byName.get(l.from), l.column);
-    addWire(type, "tbl:" + l.from, "tbl:" + l.to, { label, kind: l.kind });
-    if (type === "hub") hubLabels.set(label, (hubLabels.get(label) || 0) + 1);
-    if (type === "dash" && !dashLabels.has(l.from)) dashLabels.set(l.from, label);
+  const loose = groups.filter(g => !blocks.some(b => b.groups.includes(g)));
+  if (loose.length) blocks.push({ title: "Other tables", description: "", groups: loose, subs: [{ title: null, groups: loose }] });
+  let row = 2;
+  for (const b of blocks) {
+    b.row = row++;
+    for (const s of b.subs) {
+      if (s.title) s.row = row++;
+      for (const g of s.groups) g.row = row++;
+      s.end = row;
+    }
+    b.end = row;
+    b.endsInSub = b.subs.length > 0 && !!b.subs[b.subs.length - 1].title;
   }
 
-  let hubLabel = null, most = 0;
-  for (const [label, n] of hubLabels) if (n > most) { hubLabel = label; most = n; }
-  const hubIdColumn = hub ? ((hub.columns || []).find(c => c.catchment_id) || (hub.columns || []).find(c => c.unique_id) || null) : null;
-  if (hub && !hubLabel) hubLabel = hubIdColumn ? (hubIdColumn.label || hubIdColumn.name) : "ID";
+  // Lines: from each source to the tables it fills. What links to what (e.g. every catchment table to
+  // Catchments, by its Catchment ID) is said by the blocks, and in each table's details.
+  const wires = [];
+  for (const g of groups) for (const t of g.members) wires.push({ id: "w" + wires.length, a: g.id, b: "tbl:" + t.name, fill: g.fill });
 
-  return {
-    tables, byName, links, hub, dash, groups, main, house, houseRow, wires, hubGroup, sources, inputs, xfOf,
-    hubLabel, dashLabels,
-    span: "2 / span " + Math.max(1, main.length),
-  };
+  return { tables, byName, links, groups, blocks, wires, sources, inputs };
 }
 
-// Which nodes and lines light up for a key ("tbl:name", "src:g0", or a table's transformation, "xf:name").
+// Which nodes and lines light up for a key ("tbl:name" or "src:g0"): a table, its source and the
+// source's line to it; a source, its tables and its lines to them.
 function relations(plan, key) {
   const nodes = new Set([key]);
   const wires = new Set();
-  const touching = n => plan.wires.filter(w => w.a === n || w.b === n);
-  const feeds = w => w.type === "src" || w.type === "bridge";  // source -> transformation -> table
-  const add = w => { wires.add(w.id); nodes.add(w.a); nodes.add(w.b); };
-  // Along the feed: back to where the data comes from (`up`), or on to the tables it fills.
-  const follow = (from, up) => {
-    const seen = new Set([from]);
-    for (const todo = [from]; todo.length;) {
-      const n = todo.pop();
-      for (const w of plan.wires) {
-        if (!feeds(w) || (up ? w.b : w.a) !== n) continue;
-        add(w);
-        const next = up ? w.a : w.b;
-        if (!seen.has(next)) { seen.add(next); todo.push(next); }
-      }
-    }
-  };
-  if (key.startsWith("tbl:")) {
-    for (const w of touching(key)) add(w);
-    follow(key, true);
-  } else {
-    // A source or its transformation: everything it fills, and those tables' links to the hub.
-    follow(key, true);
-    follow(key, false);
-    for (const n of Array.from(nodes)) {
-      if (!n.startsWith("tbl:")) continue;
-      for (const w of touching(n)) if (w.type === "hub" && w.a === n) add(w);
-    }
+  for (const w of plan.wires) {
+    if (w.a !== key && w.b !== key) continue;
+    wires.add(w.id); nodes.add(w.a); nodes.add(w.b);
   }
   return { nodes, wires };
 }
@@ -907,68 +696,17 @@ function relations(plan, key) {
 
 const num = n => String(Math.round(n * 10) / 10);
 const midY = r => (r.t + r.b) / 2;
-const midX = r => (r.l + r.r) / 2;
 function sCurve(x1, y1, x2, y2) {
   const c = Math.max(18, Math.abs(x2 - x1) * 0.5);
   return "M" + num(x1) + " " + num(y1) + "C" + num(x1 + c) + " " + num(y1) + " " + num(x2 - c) + " " + num(y2) + " " + num(x2) + " " + num(y2);
 }
 
+// Each line from the right of a source to the left of a table it fills.
 function geometry(plan, rectOf) {
   return plan.wires.map(w => {
     const A = rectOf(w.a), B = rectOf(w.b);
     if (!A || !B) return { id: w.id, d: "", dots: [] };
-    if (w.type === "src") {
-      return { id: w.id, d: sCurve(A.r, midY(A), B.l, midY(B)), dots: [[B.l, midY(B)]] };
-    }
-    if (w.type === "bridge") {
-      // The hub's own source, in a row with no tables of its own: right along its row, then up into the
-      // bottom of the hub (or down into its top, if the source is higher up).
-      const sx = A.r, sy = midY(A), hx = midX(B), below = sy > B.b, hy = below ? B.b : B.t;
-      if (Math.abs(hy - sy) < 24 || hx - sx < 40) {
-        return { id: w.id, d: sCurve(A.r, midY(A), B.l, midY(B)), dots: [[B.l, midY(B)]] };
-      }
-      const r = Math.min(16, Math.abs(hy - sy) / 2, (hx - sx) / 2), turn = below ? -r : r;
-      const d = "M" + num(sx) + " " + num(sy) + "H" + num(hx - r) +
-        "Q" + num(hx) + " " + num(sy) + " " + num(hx) + " " + num(sy + turn) + "V" + num(hy);
-      return { id: w.id, d, dots: [[hx, hy]] };
-    }
-    if (w.type === "hub") {
-      // Every data table plugs into the hub's ID "port".
-      const P = rectOf("port:" + w.b);
-      const y2 = P ? midY(P) : midY(B);
-      return { id: w.id, d: sCurve(A.r, midY(A), B.l, y2), dots: [[A.r, midY(A)], [B.l, y2]] };
-    }
-    if (w.type === "dash") {
-      // From the hub's right side into the dashboard table's list "port" (a = dashboard table, b = hub).
-      const P = rectOf("port:" + w.a);
-      const y2 = P ? midY(P) : midY(A);
-      const y1 = Math.min(Math.max(y2, B.t + 14), B.b - 14);
-      return { id: w.id, d: sCurve(B.r, y1, A.l, y2), dots: [[B.r, y1], [A.l, y2]] };
-    }
-    if (w.type === "loc") {
-      // A table about a whole location, to Locations: right, under the hub, then up between the hub and Locations.
-      const H = plan.hub ? rectOf("tbl:" + plan.hub.name) : null;
-      const x1 = A.r, y1 = midY(A), x2 = B.l, y2 = B.b - 18;
-      const gx = H ? (H.r + B.l) / 2 : (x1 + x2) / 2;
-      if (!H || (y1 > H.t - 8 && y1 < H.b + 8) || gx - x1 < 40 || x2 - gx < 12 || Math.abs(y1 - y2) < 30) {
-        return { id: w.id, d: sCurve(x1, y1, x2, y2), dots: [[x1, y1], [x2, y2]] };
-      }
-      const r = Math.min(14, Math.abs(y1 - y2) / 2, x2 - gx);
-      const up = y2 < y1 ? -1 : 1;
-      const d = "M" + num(x1) + " " + num(y1) + "H" + num(gx - r) +
-        "Q" + num(gx) + " " + num(y1) + " " + num(gx) + " " + num(y1 + up * r) + "V" + num(y2 - up * r) +
-        "Q" + num(gx) + " " + num(y2) + " " + num(gx + r) + " " + num(y2) + "H" + num(x2);
-      return { id: w.id, d, dots: [[x1, y1], [x2, y2]] };
-    }
-    // Faint links (e.g. a table's name): a loop on the right if both are in the same column.
-    if (Math.abs(A.l - B.l) < 8) {
-      const x = Math.max(A.r, B.r), y1 = midY(A), y2 = midY(B);
-      const k = 22 + Math.min(70, Math.abs(y2 - y1) * 0.16);
-      const d = "M" + num(A.r) + " " + num(y1) + "C" + num(x + k) + " " + num(y1) + " " + num(x + k) + " " + num(y2) + " " + num(B.r) + " " + num(y2);
-      return { id: w.id, d, dots: [[A.r, y1], [B.r, y2]] };
-    }
-    const L = A.l <= B.l ? A : B, R = A.l <= B.l ? B : A;
-    return { id: w.id, d: sCurve(L.r, midY(L), R.l, midY(R)), dots: [[L.r, midY(L)], [R.l, midY(R)]] };
+    return { id: w.id, d: sCurve(A.r, midY(A), B.l, midY(B)), dots: [[B.l, midY(B)]] };
   });
 }
 
@@ -990,68 +728,52 @@ function start() {
   const nodeEls = new Map();   // key -> element that lights up
   const anchors = new Map();   // key -> element the lines are measured from
   const wireEls = new Map();   // wire id -> { g, path }
-  // `current` is the open panel: { name, view }, where view is "table" for the table's details,
-  // "source" for where its data comes from (its source on the left) and "transform" for what's
-  // done to the data on the way in (its transformation).
+  // `current` is the open panel: { name, view }, where view is "table" for the table's details, and
+  // "source" for where its data comes from (its source on the left), with what goes where.
   let hoverKey = null, focusKey = null, current = null, opener = null;
 
   /* Diagram */
   const svg = svgEl("svg", { class: "wires wide-only", "aria-hidden": "true", focusable: "false" });
   flow.appendChild(svg);
 
-  // Every column after the transformation is tables, so the headings say so.
-  const heads = [["1", "Where the data comes from"], ["2", "Transformation"], ["3", "Data tables"]];
-  if (plan.hub) heads.push(["4", titleOf(plan.hub) + " table"]);
-  if (plan.dash.length) heads.push(["5", plan.dash.length === 1 ? titleOf(plan.dash[0]) + " table" : "Dashboard tables"]);
+  const heads = [["1", "Where the data comes from"], ["2", "Data tables"]];
   for (const [n, text] of heads) {
-    const h = el("div", "col-head wide-only");
+    const h = el("div", "col-head wide-only", text);
     h.dataset.col = n;
     h.setAttribute("aria-hidden", "true");
-    h.append(el("span", "num", n), el("span", "col-text", text));
     flow.appendChild(h);
   }
-  for (const g of plan.main) flow.appendChild(groupEl(g));
-
-  if (plan.hub) {
-    const col = el("div", "hub-col");
-    col.style.setProperty("--span", plan.span);
-    col.appendChild(junction("All linked by", plan.hubLabel, true));
-    col.appendChild(hubNode(plan.hub));
-    flow.appendChild(col);
+  // Each block: its grey, its name, its own rows, then each subgroup (its white panel, name and rows).
+  function backing(cls, from, to) {
+    const bg = el("div", cls);
+    bg.style.setProperty("--rows", from + " / " + to);
+    bg.setAttribute("aria-hidden", "true");
+    return bg;
   }
-  if (plan.dash.length) {
-    const col = el("div", "dash-col");
-    col.style.setProperty("--span", plan.span);
-    const firstLabel = plan.dashLabels.get(plan.dash[0].name) || plan.hubLabel;
-    col.appendChild(junction("Picked by a list of", firstLabel, false));
-    const box = el("div", "dash-nodes");
-    for (const t of plan.dash) box.appendChild(dashNode(t));
-    col.appendChild(box);
-    const end = el("div", "dash-end");
-    end.appendChild(icon("down", 22));
-    const card = el("div", "dashboard");
-    const di = el("span", "dashboard-icon");
-    di.appendChild(icon("dashboard", 20));
-    const dt = el("span");
-    dt.appendChild(el("strong", null, "Dashboards"));
-    dt.appendChild(el("span", "sub", "One per location"));
-    card.append(di, dt);
-    end.appendChild(card);
-    col.appendChild(end);
-    flow.appendChild(col);
-  }
+  plan.blocks.forEach((b, i) => {
+    const block = el("div", "block" + (i ? "" : " first") + (b.endsInSub ? " ends-in-sub" : ""));
+    const head = el("div", "block-head");
+    head.style.setProperty("--row", String(b.row));
+    head.appendChild(el("h3", "block-title", b.title));
+    if (b.description) head.appendChild(el("p", "block-desc", b.description));
+    block.append(backing("block-bg", b.row, b.end), head);
+    for (const s of b.subs) {
+      if (!s.title) {
+        for (const g of s.groups) block.appendChild(groupEl(g));
+        continue;
+      }
+      const sub = el("div", "sub");
+      const sh = el("h4", "sub-head", s.title);
+      sh.style.setProperty("--row", String(s.row));
+      sub.append(backing("sub-bg", s.row, s.end), sh);
+      for (const g of s.groups) sub.appendChild(groupEl(g));
+      block.appendChild(sub);
+    }
+    flow.appendChild(block);
+  });
 
-  if (plan.house.length) {
-    const head = el("div", "house-head");
-    head.style.setProperty("--row", String(plan.houseRow));
-    head.append(el("strong", null, "Housekeeping"), document.createTextNode(" · tables that keep things running behind the scenes"));
-    flow.appendChild(head);
-    for (const g of plan.house) flow.appendChild(groupEl(g));
-  }
-
-  const order = { soft: 0, src: 1, bridge: 2, hub: 3, dash: 4 };
-  for (const w of plan.wires.slice().sort((a, b) => order[a.type] - order[b.type])) {
-    const g = svgEl("g", { class: "wire t-" + w.type + (w.fill ? " f-" + w.fill : "") });
+  for (const w of plan.wires) {
+    const g = svgEl("g", { class: "wire" + (w.fill ? " f-" + w.fill : "") });
     const path = svgEl("path", { d: "" });
     g.appendChild(path);
     svg.appendChild(g);
@@ -1064,28 +786,24 @@ function start() {
     const b = el("button", "src f-" + g.fill);
     b.type = "button";
     b.dataset.node = g.id;
-    const ic = el("span", "src-icon");
-    ic.appendChild(icon(FILLS[g.fill].icon, g.quiet ? 16 : 20));
     const tx = el("span", "src-text");
     const words = groupWords(g);
     const head = el("span", "src-head");  // the button goes on this line, beside the eyebrow
     head.appendChild(el("span", "src-eyebrow", words.eyebrow));
     tx.appendChild(head);
     if (words.name) tx.appendChild(el("span", "src-name", words.name));
-    b.append(ic, tx);
-    // Each source opens how its tables are updated: for an Excel table or a source file, that's
-    // where it's uploaded.
+    b.append(tx);
+    // Each source opens how its tables are updated (for an Excel table or a source file, that's
+    // where it's uploaded) and what goes where on the way in.
     const first = g.members[0];
     const names = joinWords(g.members.map(titleOf));
     if (canUpload(first) || g.input) {
-      const action = el("span", "src-action");
-      action.append(icon("upload", 15), el("span", null, g.input ? "Upload file" : "Upload data"));
+      const action = el("span", "src-action", g.input ? "Upload file" : "Upload data");
       head.appendChild(action);
       const waiting = waitingUploads(g.input || first).length;
       if (waiting) tx.appendChild(el("span", "src-waiting", waiting + (waiting === 1 ? " upload" : " uploads") + " to approve"));
-    } else if (g.fill === "api") {
-      const action = el("span", "src-action ghost");
-      action.append(icon("terminal", 15), el("span", null, "How to update"));
+    } else if (g.fill === "api" || g.fill === "command") {
+      const action = el("span", "src-action", "How to update");
       head.appendChild(action);
     }
     b.appendChild(el("span", "visually-hidden", " (" + names + ")"));
@@ -1095,53 +813,15 @@ function start() {
     nodeEls.set(g.id, b);
     anchors.set(g.id, b);
     wrap.appendChild(b);
-    if (g.feedsHub && plan.xfOf(plan.hub)) {  // the hub is further along, so its transformation is beside its source
-      const step = el("div", "xf-step");
-      step.appendChild(transformEl(plan.hub));
-      wrap.appendChild(step);
-    }
-
     const ul = el("ul", "tables");
     ul.setAttribute("role", "list");
-    for (const t of g.tables) {
+    for (const t of g.members) {
       const li = el("li");
-      if (plan.xfOf(t)) li.appendChild(transformEl(t));
-      const cell = el("div", "table-cell");
-      cell.appendChild(tableNode(t));
-      li.appendChild(cell);
-      ul.appendChild(li);
-    }
-    if (g.feedsHub && plan.hub) {
-      const li = el("li", "narrow-only");
-      const also = el("span", "also");
-      also.append(document.createTextNode("Fills "), el("strong", null, titleOf(plan.hub)), document.createTextNode(", further down"));
-      li.appendChild(also);
+      li.appendChild(tableNode(t));
       ul.appendChild(li);
     }
     wrap.appendChild(ul);
     return wrap;
-  }
-
-  // A table's transformation: its inputs and the steps that turn them into its columns (a source
-  // file's are its formulas; an Excel table's is 1 to 1).
-  function transformEl(t) {
-    const x = t.transform, key = plan.xfOf(t), same = x.kind === "excel";
-    const b = el("button", "xf f-" + fillOf(t) + (same ? " same" : ""));
-    b.type = "button";
-    b.dataset.node = key;
-    const ic = el("span", "xf-icon");
-    ic.appendChild(icon(same ? "same" : "reshape", 16));
-    const tx = el("span", "xf-text");
-    const eyebrow = el("span", "xf-eyebrow narrow-only", "Transformation");  // the column's heading says so on wide screens
-    eyebrow.setAttribute("aria-hidden", "true");
-    tx.append(el("span", "visually-hidden", "Transformation: "), eyebrow, el("span", "xf-name", x.name), el("span", "xf-sub", x.sub));
-    b.append(ic, tx, el("span", "visually-hidden", " (into " + titleOf(t) + ")"));
-    b.setAttribute("aria-haspopup", "dialog");
-    b.addEventListener("click", () => openPanel(t.name, "transform", b));
-    hoverable(b, key);
-    nodeEls.set(key, b);
-    anchors.set(key, b);
-    return b;
   }
 
   function groupWords(g) {
@@ -1149,29 +829,13 @@ function start() {
     if (g.fill === "excel") return { eyebrow: FILLS.excel.long, name: "" };
     if (g.fill === "input") return { eyebrow: FILLS.input.long, name: g.input ? g.input.title : "A file" };
     if (g.fill === "admin") return { eyebrow: "Housekeeping", name: "The admin page" };
-    return { eyebrow: "Housekeeping", name: "A database command" };
-  }
-
-  function metaEl(t) {
-    const f = fillOf(t);
-    const m = el("span", "node-meta");
-    const fw = el("span", "fw");
-    // What it holds (where it comes from is in the column on its left, and its icon), e.g. Worked out.
-    const holds = (model.holds || []).find(h => h.key === t.holds);
-    fw.append(icon(FILLS[f].icon, 14), document.createTextNode(holds ? holds.label : FILLS[f].word));
-    m.appendChild(fw);
-    if (t.rows != null) { m.appendChild(el("span", null, "·")); m.appendChild(el("span", null, rowsText(t.rows))); }
-    return m;
+    return { eyebrow: FILLS.command.word, name: "" };
   }
 
   function nodeButton(t, extraClass) {
-    const b = el("button", "node f-" + fillOf(t) + (extraClass ? " " + extraClass : ""));
+    const b = el("button", "node f-" + fillOf(t) + (t.main ? " is-main" : "") + (extraClass ? " " + extraClass : ""));
     b.type = "button";
     b.dataset.node = "tbl:" + t.name;
-    if (Number.isInteger(t.number)) {  // as on the numbered screenshots of the dashboards
-      b.appendChild(el("span", "tnum", String(t.number))).setAttribute("aria-hidden", "true");
-      b.appendChild(el("span", "visually-hidden", "Table " + t.number + ": "));
-    }
     b.setAttribute("aria-haspopup", "dialog");
     b.addEventListener("click", () => openPanel(t.name, "table", b));
     hoverable(b, "tbl:" + t.name);
@@ -1182,47 +846,11 @@ function start() {
 
   function tableNode(t) {
     const b = nodeButton(t);
-    const ic = el("span", "node-icon");
-    ic.appendChild(icon(FILLS[fillOf(t)].icon, 18));
     const tx = el("span", "node-text");
-    tx.append(el("span", "node-title", titleOf(t)), metaEl(t));
-    b.append(ic, tx);
+    tx.appendChild(el("span", "node-title", titleOf(t)));
+    if (t.rows != null) tx.appendChild(el("span", "node-meta", rowsText(t.rows)));
+    b.append(tx);
     return b;
-  }
-
-  function hubNode(t) {
-    const b = nodeButton(t, "hub");
-    const top = el("span", "node-top");
-    const ic = el("span", "hub-icon");
-    ic.appendChild(icon("drop", 20));
-    top.append(ic, el("span", "node-title", titleOf(t)));
-    const port = el("span", "port", plan.hubLabel);
-    anchors.set("port:tbl:" + t.name, port);
-    b.append(top, port, metaEl(t));
-    return b;
-  }
-
-  function dashNode(t) {
-    const b = nodeButton(t, "dash");
-    const top = el("span", "node-top");
-    const ic = el("span", "node-icon");
-    ic.appendChild(icon(FILLS[fillOf(t)].icon, 18));
-    top.append(ic, el("span", "node-title", titleOf(t)));
-    const port = el("span", "port", plan.dashLabels.get(t.name) || plan.hubLabel);
-    anchors.set("port:tbl:" + t.name, port);
-    b.append(top, port, metaEl(t));
-    return b;
-  }
-
-  function junction(text, label, first) {
-    const j = el("div", "junction narrow-only");
-    j.setAttribute("aria-hidden", "true");
-    j.appendChild(icon("down", 24));
-    const line = el("span", "j-text");
-    line.append(document.createTextNode(text + " "), el("span", "pill", label));
-    j.appendChild(line);
-    if (first) j.style.marginTop = "6px";
-    return j;
   }
 
   /* Hover, focus and pinning */
@@ -1240,10 +868,9 @@ function start() {
     elm.addEventListener("blur", () => { if (focusKey === key) { focusKey = null; trace(); } });
   }
 
-  // The diagram's key for the open panel: the table, its source or its transformation.
+  // The diagram's key for the open panel: the table or its source.
   function currentKey() {
     if (!current) return null;
-    if (current.view === "transform") return plan.xfOf(plan.byName.get(current.name)) || "tbl:" + current.name;
     const g = current.view === "source" ? plan.sources.get(current.name) : null;
     return g ? g.id : "tbl:" + current.name;
   }
@@ -1295,8 +922,8 @@ function start() {
   if (wideQuery.addEventListener) wideQuery.addEventListener("change", queueDraw);
   queueDraw();
 
-  /* Details panel: a table's details ("table"), where its data comes from ("source"; for an Excel
-     table, its upload), or what's done to it on the way in ("transform") */
+  /* Details panel: a table's details ("table"), or where its data comes from ("source"; for an Excel
+     table or a source file, its upload), with what goes where on the way in */
   function openPanel(name, view, from, instant) {
     if (!plan.byName.has(name) && plan.inputs.has(name)) {  // a source file: its first table's source
       name = (plan.groups.find(x => x.input && x.input.name === name) || { members: [{}] }).members[0].name;
@@ -1304,15 +931,18 @@ function start() {
     const t = plan.byName.get(name);
     if (!t) return;
     const g = plan.sources.get(name);
-    if (view === "transform" ? !plan.xfOf(t) : (view !== "source" || !g)) view = "table";
+    if (view !== "source" || !g) view = "table";
     if (!current) opener = from || document.activeElement;
     current = { name, view };
-    panel.classList.toggle("wide", view === "transform");  // room for its example tables
+    const mapped = view === "source" && g.members.some(m => m.mapping);
+    panel.classList.toggle("wide", mapped);  // room for what goes where, and its example rows
     if (view === "table") renderDetails(t);
-    else if (view === "transform") renderTransform(t);
-    else if (g.input) renderInputUpload(g);
-    else if (canUpload(t)) renderUpload(t, t.update);
-    else renderSource(g);
+    else {
+      if (g.input) renderInputUpload(g);
+      else if (canUpload(t)) renderUpload(t, t.update);
+      else renderSource(g);
+      if (mapped) panelBody.append(...goesWhere(g, t));
+    }
     if (instant) {
       panel.classList.add("instant");
       requestAnimationFrame(() => requestAnimationFrame(() => panel.classList.remove("instant")));
@@ -1320,7 +950,7 @@ function start() {
     panel.classList.add("open");
     document.body.classList.toggle("panel-open-narrow", !wideQuery.matches);
     panel.scrollTop = 0;
-    const prefix = view === "transform" ? TRANSFORM_HASH : view === "source" ? (canUpload(t) || g.input ? UPLOAD_HASH : FROM_HASH) : "";
+    const prefix = view === "source" ? (canUpload(t) || g.input ? UPLOAD_HASH : FROM_HASH) : "";
     const hash = "#" + prefix + encodeURIComponent(view === "source" && g.input ? g.input.name : name);
     if (location.hash !== hash) history.replaceState(null, "", hash);
     trace();
@@ -1364,9 +994,7 @@ function start() {
   function jumpButton(t) {
     const b = el("button", "jump f-" + fillOf(t));
     b.type = "button";
-    const ic = el("span", "j-icon");
-    ic.appendChild(icon(FILLS[fillOf(t)].icon, 16));
-    b.append(ic, el("span", null, titleOf(t)));
+    b.append(el("span", null, titleOf(t)));
     b.addEventListener("click", () => openPanel(t.name, "table"));
     return b;
   }
@@ -1374,15 +1002,13 @@ function start() {
   function badgeFor(f) {
     const quiet = !!QUIET[f];
     const badge = el("span", "p-badge f-" + f + (quiet ? " quiet" : ""));
-    const bi = el("span", "b-icon");
-    bi.appendChild(icon(FILLS[f].icon, 16));
-    badge.append(bi, el("span", null, FILLS[f].long));
+    badge.textContent = FILLS[f].long;
     return badge;
   }
 
-  // A table: what it is, its download and its columns. Where its data comes from is on its source.
+  // A table: what it is, where it comes from (a link to its source), its download and its columns.
   function renderDetails(t) {
-    panelBadge.replaceChildren(...(Number.isInteger(t.number) ? [el("span", "p-badge p-number", "Table " + t.number)] : []));
+    panelBadge.replaceChildren();
     panelBody.className = "f-" + fillOf(t);
     panelTitle.textContent = titleOf(t);
 
@@ -1391,6 +1017,15 @@ function start() {
     tech.appendChild(el("code", null, t.name));  // its name in the database
     out.push(tech);
     if (t.description || t.summary) out.push(el("p", "desc", t.description || t.summary));
+    const g = plan.sources.get(t.name);
+    if (g && t.mapping) {
+      const p = el("p", "comes-from");
+      const go = el("button", "linkish", sourceName(g));
+      go.type = "button";
+      go.addEventListener("click", () => openPanel(t.name, "source"));
+      p.append(document.createTextNode("Comes from "), go, document.createTextNode(", which shows what goes where."));
+      out.push(p);
+    }
     if (t.download && isLocal(t.download.url)) out.push(downloadBlock(t));
     if ((t.columns || []).length) out.push(...columnsBlock(t));
     panelBody.replaceChildren(...out);
@@ -1405,12 +1040,21 @@ function start() {
     panelBody.replaceChildren(fromBox(t, f));
   }
 
-  // How a table is worked out, with real data: a few rows coming in, each step done to one waterbody's
-  // rows, then the same rows going out. A downloaded table's example is in the model (diagram.yaml); a
-  // source file's or Excel table's is made from its last approved file, so it's fetched (examples.py).
+  // A source's name, as its box on the left says it: e.g. APHA livestock data, or Livestock Factors (Excel).
+  function sourceName(g) {
+    if (g.input) return g.input.title;
+    if (g.fill === "api") return g.source || "A download";
+    if (g.fill === "excel") return "its Excel upload";
+    return FILLS[g.fill].long;
+  }
+
+  // What goes where on the way in, with real data: which of the file's columns goes into which of the
+  // table's (with one waterbody's values), then a few rows of the file and the same rows in the table. A
+  // downloaded table's example is in the model (diagram.yaml); a source file's or Excel table's is made from
+  // its last approved file, so it's fetched (examples.py).
   const fetchedExamples = new Map();  // table name -> a promise of its example
   function exampleFor(t) {
-    if (t.transform.example) return Promise.resolve(t.transform.example);
+    if (t.mapping.kind === "api") return Promise.resolve(t.mapping.example || {});
     if (!fetchedExamples.has(t.name)) {
       const got = fetch("/admin/tables/" + encodeURIComponent(t.name) + "/example", { credentials: "same-origin" })
         .then(r => (r.ok ? r.json() : Promise.reject(new Error("the page said " + r.status))));
@@ -1420,73 +1064,120 @@ function start() {
     return fetchedExamples.get(t.name);
   }
 
-  function renderTransform(t) {
-    const x = t.transform, f = fillOf(t), same = x.kind === "excel";
-    const badge = el("span", "p-badge f-" + f);
-    const bi = el("span", "b-icon");
-    bi.appendChild(icon(same ? "same" : "reshape", 16));
-    badge.append(bi, el("span", null, "Transformation"));
-    panelBadge.replaceChildren(badge);
-    panelBody.className = "f-" + f;
-    panelTitle.textContent = (same ? "How " + titleOf(t) + " is filled" : "How " + titleOf(t) + " is worked out");
-    const body = el("div");
-    body.appendChild(el("p", "muted stage", "Getting the example…"));
-    panelBody.replaceChildren(body);
-    const showing = () => current && current.name === t.name && current.view === "transform";
-    exampleFor(t).then(ex => { if (showing()) body.replaceChildren(...drawExample(t, ex || {})); })
-      .catch(e => { if (showing()) body.replaceChildren(el("p", "alert stage", "The example couldn't be got (" + e.message + "). Close this and open it again to try again.")); });
+  // A section for each table the source fills (the one it was opened from first).
+  function goesWhere(g, t) {
+    const tables = [t].concat(g.members.filter(m => m !== t)).filter(m => m.mapping);
+    return tables.map(m => {
+      const sec = el("section", "goes");
+      sec.setAttribute("aria-label", "What goes where" + (tables.length > 1 ? " into " + titleOf(m) : ""));
+      sec.appendChild(el("h3", null, tables.length > 1 ? "What goes into " + titleOf(m) : "What goes where"));
+      const x = m.mapping;
+      if (x.about) sec.appendChild(el("p", null, x.about));
+      const body = el("div");
+      body.appendChild(el("p", "muted", "Getting the example…"));
+      sec.appendChild(body);
+      const showing = () => current && current.view === "source" && plan.sources.get(current.name) === g;
+      exampleFor(m).then(ex => { if (showing()) body.replaceChildren(...mappingWithRows(m, ex || {})); })
+        .catch(e => {
+          if (!showing()) return;
+          body.replaceChildren(...mappingWithRows(m, {}));
+          body.prepend(el("p", "alert", "The example couldn't be got (" + e.message + "). Close this and open it again to try again."));
+        });
+      return sec;
+    });
   }
 
-  function drawExample(t, ex) {
-    const x = t.transform, same = x.kind === "excel";
+  function mappingWithRows(t, ex) {
+    const x = t.mapping, api = x.kind === "api";
     const ins = ex.in && (ex.in.rows || []).length ? ex.in : null, outs = ex.out && (ex.out.rows || []).length ? ex.out : null;
-
-    const one = stage("1", "Coming in");
-    if (ex.missing) one.appendChild(el("p", "muted", ex.missing));
-    if (ins) {
+    const out = [];
+    if ((x.rows || []).length) {
+      if (ex.waterbody) out.push(el("p", "muted", "The example values are for " + ex.waterbody + "."));
+      else if (api && ins) out.push(el("p", "muted", "The example values are from the first row below."));
+      out.push(mappingTable(t, ex, ins, outs));
+    }
+    // Real rows: the file's (an Excel file's are the table's, so they're shown once), then the table's.
+    if (ex.missing) out.push(el("p", "muted", ex.missing));
+    if (ins && x.kind !== "excel") {
+      out.push(el("h4", null, api ? "The download" : "The file"));
       const p = el("p");
-      if (x.kind === "api") p.textContent = ex.about || "";
+      if (api) p.textContent = ex.about || "";
       else {
-        const file = isLocal(ex.file_url) ? link(null, ex.file_url, ex.file) : el("strong", null, ex.file);
-        p.append(file, document.createTextNode((x.sheet ? ", sheet " + x.sheet : "") + ": " +
-          someOf(ins) + (same ? "." : ", only the columns used.")));
+        const file = isLocal(ex.file_url) ? link(null, ex.file_url, ex.file) : el("strong", null, ex.file || x.file);
+        p.append(file, document.createTextNode((x.sheet ? ", sheet " + x.sheet : "") + ": " + someOf(ins) + ", only the columns used."));
       }
-      one.append(p, miniTable(ins.columns, ins, null));
+      out.push(p, miniTable(ins.columns, ins, null));
     }
-
-    const two = stage("2", "What's done");
-    if (same) two.appendChild(el("p", null, (x.steps || [{}])[0].text || "Nothing: each column goes in as it is."));
-    else {
-      if (ex.waterbody && ins) two.appendChild(el("p", "muted", "Example: " + ex.waterbody + " (highlighted)."));
-      const ol = el("ol", "xf-steps");
-      (x.steps || []).forEach((step, i) => {
-        const li = el("li");
-        const p = el("p");
-        if ((step.columns || []).length) p.appendChild(el("strong", null, step.columns.map(c => columnLabel(t, c)).join(", ") + ": "));
-        p.appendChild(document.createTextNode(step.text));
-        li.appendChild(p);
-        const eg = x.kind === "api" ? step.example : (ex.steps || [])[i];
-        if (eg) li.appendChild(stepExample(t, eg, ex.waterbody));
-        ol.appendChild(li);
-      });
-      two.appendChild(ol);
-    }
-
-    const three = stage("3", "Going out");
-    if (outs) {
-      three.appendChild(el("p", null, (ex.missing ? "The table now: " : "") + someOf(outs) + "."));
-      three.appendChild(miniTable(outs.columns.map(c => columnLabel(t, c)), outs, t));
-    } else three.appendChild(el("p", "muted", "The table has no rows yet."));
-    return [one, two, three];
+    const rows = x.kind === "excel" ? (outs || ins) : outs;
+    if (rows) {
+      out.push(el("h4", null, x.kind === "excel" ? "The last approved file, and the table" : "The table"));
+      out.push(el("p", null, (ex.missing ? "The table now: " : "") + someOf(rows) + "."));
+      out.push(miniTable(rows.columns.map(c => columnLabel(t, c)), rows, t));
+    } else if (!ex.missing) out.push(el("p", "muted", "The table has no rows yet."));
+    return out;
   }
 
-  function stage(n, title) {
-    const s = el("section", "stage");
-    const h = el("h3");
-    h.append(el("span", "num", n), document.createTextNode(title));
-    s.appendChild(h);
-    return s;
+  // Which of the file's columns go into which of the table's: a row for each, with the example's values, and
+  // how it's changed on the way, where it is.
+  function mappingTable(t, ex, ins, outs) {
+    const x = t.mapping, api = x.kind === "api";
+    const wrap = el("div", "mini-wrap");
+    wrap.setAttribute("tabindex", "0");
+    wrap.setAttribute("role", "region");
+    wrap.setAttribute("aria-label", "What goes where");
+    const table = el("table", "map");
+    const hr = el("tr");
+    hr.append(el("th", null, api ? "In the download" : "In the file"), el("th"), el("th", null, "In " + titleOf(t)));
+    const thead = el("thead");
+    thead.appendChild(hr);
+    const tbody = el("tbody");
+    // The example's values: a source file's each row's, from examples.py; a download's, the first row's.
+    const valueIn = (part, name) => {
+      const i = part ? part.columns.indexOf(name) : -1;
+      return i < 0 ? undefined : (part.rows[0] || [])[i];
+    };
+    (x.rows || []).forEach((row, i) => {
+      const eg = api ? null : (ex.steps || [])[i];
+      const fromValues = new Map((eg && eg.in || []).map(([name, v, own]) => [name, { v, own }]));
+      const toValues = new Map((eg && eg.out || []).map(([name, v]) => [name, v]));
+      const from = el("td"), to = el("td");
+      if (!row.from.length) from.appendChild(el("span", "map-none", "–"));
+      for (const name of row.from) {
+        const known = fromValues.get(name);
+        const v = api ? valueIn(ins, name) : known ? known.v : undefined;
+        from.appendChild(mapColumn(known && known.own ? columnLabel(t, name) : name, v));
+      }
+      for (const name of row.to) {
+        const v = api ? valueIn(outs, name) : toValues.has(name) ? toValues.get(name) : undefined;
+        to.appendChild(mapColumn(columnLabel(t, name), v));
+      }
+      const arrow = el("td", "to-arrow", "→");
+      arrow.setAttribute("aria-label", "goes into");
+      const tr = el("tr", row.how ? null : "plain");
+      tr.append(from, arrow, to);
+      tbody.appendChild(tr);
+      if (row.how) {
+        const how = el("tr", "how");
+        const td = el("td", null, row.how);
+        td.colSpan = 3;
+        how.appendChild(td);
+        tbody.appendChild(how);
+      }
+    });
+    table.append(thead, tbody);
+    wrap.appendChild(table);
+    return wrap;
   }
+  // A column's name, and its value in the example (if it has one: undefined is none, null is empty).
+  function mapColumn(name, v) {
+    const c = el("span", "map-col", name);
+    if (v === undefined) return c;
+    const shown = exampleValue(v);
+    const value = el("span", "v" + (shown == null ? " empty" : ""), shown == null ? "empty" : shown.length > 60 ? shown.slice(0, 59) + "…" : shown);
+    c.appendChild(value);
+    return c;
+  }
+
   // e.g. "3 of 92 rows", or "All 3 rows"
   function someOf(part) {
     const n = (part.rows || []).length, total = part.total;
@@ -1538,32 +1229,6 @@ function start() {
     wrap.appendChild(table);
     return wrap;
   }
-  // A step done to the example: in words, or its inputs' values, then its columns'.
-  function stepExample(t, eg, waterbody) {
-    const box = el("p", "eg");
-    box.appendChild(el("span", "eg-label", waterbody ? waterbody + ":" : "e.g."));
-    if (typeof eg === "string") {
-      box.appendChild(document.createTextNode(eg.replace(/\.$/, "") + "."));
-      return box;
-    }
-    const pair = (name, v) => {
-      const s = el("span", "eg-pair");
-      const shown = exampleValue(v);
-      s.append(document.createTextNode(name + " "), el("span", "eg-value", shown == null ? "(empty)" : shown));
-      return s;
-    };
-    (eg.in || []).forEach(([name, v, own], i) => {
-      if (i) box.appendChild(document.createTextNode(", "));
-      box.appendChild(pair(own ? columnLabel(t, name) : name, v));
-    });
-    if ((eg.in || []).length) box.appendChild(el("span", "eg-to", "→"));
-    (eg.out || []).forEach(([name, v], i) => {
-      if (i) box.appendChild(document.createTextNode(", "));
-      box.appendChild(pair(columnLabel(t, name), v));
-    });
-    return box;
-  }
-
   function fromBox(t, f) {
     const box = el("section", "from f-" + f);
     box.setAttribute("aria-label", "Where the data comes from");

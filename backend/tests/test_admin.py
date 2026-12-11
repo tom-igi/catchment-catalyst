@@ -13,6 +13,7 @@ import sqlalchemy as sa
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
+from catalyst import rules
 from catalyst.admin import passwords
 from catalyst.admin.app import create_app
 from catalyst.admin.settings import Settings, SettingsError
@@ -105,8 +106,7 @@ def uploads_table(app) -> list[tuple]:
 
 def test_every_page_needs_a_login(app):
     client = TestClient(app)
-    for path in ["/admin", f"/admin/tables/{TABLE}", "/admin/tables/catchments/download", "/admin/uploads/1",
-                 "/admin/screenshots", "/admin/screenshots/1-river-status.webp"]:
+    for path in ["/admin", f"/admin/tables/{TABLE}", "/admin/tables/catchments/download", "/admin/uploads/1"]:
         response = client.get(path, follow_redirects=False)
         assert (response.status_code, response.headers["location"]) == (303, "/admin/login")
     assert upload(client, PLANS).headers["location"] == "/admin/login"
@@ -205,7 +205,7 @@ def test_every_table_can_be_downloaded(app, client):
     assert tables["catchments"]["download"]["left_out_why"] == "map shapes"
     uploads_sheet = load_workbook(io.BytesIO(client.get("/admin/tables/uploads/download").content)).active
     assert "file" not in [c.value for c in uploads_sheet[1]]  # the files themselves: each from its upload
-    assert tables["ea_scores"]["download"]["left_out"] == [] and tables["ea_scores"]["download"]["left_out_why"] is None
+    assert tables["ea_facts"]["download"]["left_out"] == [] and tables["ea_facts"]["download"]["left_out_why"] is None
 
     sheet = load_workbook(io.BytesIO(client.get("/admin/tables/catchments/download").content)).active
     assert [c.value for c in sheet["A"]] == ["id", "GB108050008080", "GB108050008100"]
@@ -320,30 +320,28 @@ def test_a_source_file_fills_its_tables(app, client):
     with app.state.engine.begin() as conn:  # published before, so the Publish box counts what's approved since
         conn.execute(sa.text("INSERT INTO publishes (published_at) VALUES (now() - interval '1 hour')"))
     source = next(i for i in page_model(client.get("/admin").text)["inputs"] if i["name"] == "apha_livestock")
-    assert (source["title"], source["tables"]) == ("APHA livestock data", ["livestock", "livestock_pressure"])
+    assert (source["title"], source["tables"]) == ("APHA livestock data", ["livestock"])
     assert source["update"]["upload_url"] == "/admin/inputs/apha_livestock/upload"
     assert table_details(client, "livestock")["input"] == "apha_livestock"
-    assert table_details(client, "livestock_pressure")["transform"]["steps"][1]["columns"] == ["nitrogen_load"]
+    assert table_details(client, "livestock")["mapping"]["rows"][2]["to"] == ["number", "number_note"]
 
     data = apha_file(ABBEY_ROW, BADGWORTHY_ROW, ("Somewhere Else",) + ABBEY_ROW[1:])
     response = upload_source(client, data)
     assert response.headers["location"] == "/admin/uploads/1"
     preview = client.get("/admin/uploads/1").text
-    assert "uploaded to APHA livestock data by tom" in preview and "It fills Livestock and Livestock Pressure." in preview
-    assert '<h2 class="part">Livestock Pressure</h2>' in preview
+    assert "uploaded to APHA livestock data by tom" in preview and "It fills Livestock." in preview
     assert "so it is left out: Somewhere Else." in preview
-    assert "Approve and update the tables" in preview
+    assert "Approve and update the table" in preview
     assert rows_in(app, "livestock") == []  # nothing changes before approval
     assert source_details(client)["update"]["recent"][0]["status"] == "preview"
 
     page = approve(client, 1)
     assert page.history[-1].headers["location"] == "/admin#upload-apha_livestock"  # back to the source file's upload
-    assert "Done. Livestock and Livestock Pressure now match APHA Livestock Data Feb 2026.xlsx: 12 added, 0 changed, 0 deleted." in page.text
-    assert len(rows_in(app, "livestock")) == 10 and len(rows_in(app, "livestock_pressure")) == 2
-    assert rows_in(app, "livestock_pressure")[0][-1] in {"Medium", "Very Low"}
-    assert uploads_table(app) == [(1, "apha_livestock", "tom", "approved", 12, 0, 0)]
+    assert "Livestock now matches APHA Livestock Data Feb 2026.xlsx: 10 added, 0 changed, 0 deleted." in page.text
+    assert len(rows_in(app, "livestock")) == 10
+    assert uploads_table(app) == [(1, "apha_livestock", "tom", "approved", 10, 0, 0)]
     with app.state.engine.connect() as conn:
-        assert conn.scalar(sa.text("SELECT changes FROM uploads")) == {"livestock": [10, 0, 0], "livestock_pressure": [2, 0, 0]}
+        assert conn.scalar(sa.text("SELECT changes FROM uploads")) == {"livestock": [10, 0, 0]}
     assert kept_file(app, 1) == data
     file = client.get("/admin/uploads/1/file")
     assert (file.content, file.headers["content-type"]) == (data, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
@@ -351,7 +349,7 @@ def test_a_source_file_fills_its_tables(app, client):
 
     # The same file again changes nothing.
     page = client.get(upload_source(client, data).headers["location"])
-    assert "is the same as the tables it fills, so there&#39;s nothing to change" in page.text
+    assert "is the same as the table, so there&#39;s nothing to change" in page.text
 
 
 def source_details(client) -> dict:
@@ -371,38 +369,35 @@ def test_a_source_files_problems_are_shown_in_its_upload(app, client):
     assert upload_source(client, b"x", source="livestock").status_code == 404  # a table, not a source file
 
 
-def test_a_transformations_example_is_from_its_last_approved_file(app, client):
-    """The real data in a Transformation panel: rows of the file, each step done to one waterbody's, and the rows they
-    make in the table. (A downloaded table's is in diagram.yaml: test_diagram.py.)"""
+def test_what_goes_wheres_example_is_from_its_last_approved_file(app, client):
+    """The real data in What goes where: one waterbody's values in each row of the mapping (each of the source file's
+    steps), rows of the file, and the rows they make in the table. (A downloaded table's is in diagram.yaml:
+    test_diagram.py.)"""
     add_named_catchments(app)
-    example = client.get("/admin/tables/livestock_pressure/example").json()
+    example = client.get("/admin/tables/livestock/example").json()
     assert example["missing"] == "No APHA livestock data file approved yet, so no example."
     assert (example["out"]["rows"], example["out"]["total"]) == ([], 0)  # the table as it is now
     assert client.get("/admin/tables/catchments/example").status_code == 404
 
     upload_source(client, apha_file(ABBEY_ROW, BADGWORTHY_ROW), name="APHA February.xlsx")
-    assert client.get("/admin/tables/livestock_pressure/example").json()["missing"]  # not until it's approved
+    assert client.get("/admin/tables/livestock/example").json()["missing"]  # not until it's approved
     approve(client, 1)
-    example = client.get("/admin/tables/livestock_pressure/example").json()
+    example = client.get("/admin/tables/livestock/example").json()
     assert (example["file"], example["file_url"], example["waterbody"]) == ("APHA February.xlsx", "/admin/uploads/1/file", "Abbey River")
-    assert example["in"]["columns"][:2] == ["Catchment Name", "Beef Density Per SqKm"]  # only the columns it uses
-    assert [row[0] for row in example["in"]["rows"]] == ["Abbey River", "Badgworthy Water"]
+    assert example["in"]["columns"][:3] == ["Catchment Name", "Beef Population", "Beef Density Per SqKm"]  # only the columns it uses
+    assert [row[0] for row in example["in"]["rows"]] == ["Abbey River"]  # all its five kinds of livestock are from its one row
     assert (example["in"]["example"], example["in"]["total"]) == ([0], 2)  # the example's highlighted
-    assert example["out"]["columns"][:2] == ["catchment_id", "nitrogen_load"]
-    assert [row[0] for row in example["out"]["rows"]] == [WEST, EAST] and example["out"]["rows"][0][-1] == "Medium"
+    assert example["out"]["columns"] == ["catchment_id", "livestock", "number", "number_note", "density"]
+    assert [row[1] for row in example["out"]["rows"]] == ["Beef cattle", "Dairy cattle", "Pigs", "Sheep", "Poultry"]
     steps = example["steps"]  # one for each of the table's steps, in order
     assert steps[0] == {"in": [["Catchment Name", "Abbey River", False]], "out": [["catchment_id", WEST]]}
-    assert steps[1] == "37.37 × 70 + 73.27 × 110 + 14.59 × 20 + 57.32 × 13 + 907.59 × 0.6 = 12,257.13"  # in its words
-    assert [name for name, _, own in steps[3]["in"] if own] == ["nitrogen_load", "phosphate_load"]  # worked out before
-    livestock = client.get("/admin/tables/livestock/example").json()
-    assert livestock["waterbody"] == "Abbey River" and len(livestock["out"]["rows"]) == 5  # its five kinds of livestock
-    assert len(livestock["in"]["rows"]) == 1  # all from its one row
+    assert steps[2]["in"][0] == ["Beef Population", 635, False] and steps[2]["out"] == [["number", 635], ["number_note", None]]
 
     # Kept with the upload; made again from its file if it wasn't (an upload before 20 November 2026).
     with app.state.engine.begin() as conn:
-        assert set(conn.scalar(sa.text("SELECT examples FROM uploads WHERE id = 1"))) == {"livestock", "livestock_pressure"}
+        assert set(conn.scalar(sa.text("SELECT examples FROM uploads WHERE id = 1"))) == {"livestock"}
         conn.execute(sa.text("UPDATE uploads SET examples = NULL"))
-    assert client.get("/admin/tables/livestock_pressure/example").json()["steps"] == steps
+    assert client.get("/admin/tables/livestock/example").json()["steps"] == steps
     with app.state.engine.connect() as conn:
         assert conn.scalar(sa.text("SELECT examples IS NOT NULL FROM uploads WHERE id = 1"))
 
@@ -419,10 +414,10 @@ def test_a_source_file_cancelled_or_out_of_date(app, client):
     upload_source(client, apha_file(ABBEY_ROW))
     check = re.search(r'name="check" value="(\w+)"', client.get("/admin/uploads/1").text).group(1)
     with app.state.engine.begin() as conn:  # someone changes one of its tables meanwhile
-        conn.execute(sa.text(f"INSERT INTO livestock_pressure VALUES ('{WEST}', 1, 1, 2, 'Low')"))
+        conn.execute(sa.text(f"INSERT INTO livestock VALUES ('{WEST}', 'Pigs', 1, NULL, 2)"))
     page = client.post("/admin/uploads/1/approve", data={"check": check})
-    assert "The tables have changed since this preview was shown" in page.text
-    assert rows_in(app, "livestock") == []
+    assert "The table has changed since this preview was shown" in page.text
+    assert rows_in(app, "livestock") == [(WEST, "Pigs", 1, None, 2.0)]  # only the row added meanwhile
     page = client.post("/admin/uploads/1/cancel")
     assert page.history[-1].headers["location"] == "/admin#upload-apha_livestock"
     assert uploads_table(app)[0][3] == "cancelled"
@@ -542,9 +537,9 @@ def add_river(app):
     ]
     with app.state.engine.begin() as conn:
         for catchment_id, name, up, down in rows:
-            conn.execute(sa.text(
-                "INSERT INTO catchments (id, name, waterbody_type, upstream_ids, downstream_ids, area_ha)"
-                " VALUES (:id, :name, 'River', :up, :down, 4212.6)"
+            conn.execute(sa.text(  # each a 10 km square (10,000 ha)
+                "INSERT INTO catchments (id, name, waterbody_type, upstream_ids, downstream_ids, boundary) VALUES"
+                " (:id, :name, 'River', :up, :down, ST_Multi(ST_Transform(ST_MakeEnvelope(260000, 120000, 270000, 130000, 27700), 4326)))"
             ), {"id": catchment_id, "name": name, "up": up, "down": down})
         location = conn.scalar(sa.text("INSERT INTO locations (name, catchment_ids) VALUES ('North Devon', :ids) RETURNING id"),
                                {"ids": [r[0] for r in rows]})
@@ -557,9 +552,16 @@ def add_river(app):
             " (:id, 'Ecological', 2019, 2, 'Ecological, chemical or quantitative status', 'Good', 'Uncertain'),"
             " (:id, 'Ecological', 2019, 3, 'Ecological, chemical or quantitative status', 'Moderate', 'Very Certain'),"
             " (:id, 'Phosphate', 2019, 3, 'Element', 'Poor', 'Quite Certain'),"
-            " (:id, 'Fish', 2013, 2, 'Element', 'High', 'No Information')"
+            " (:id, 'Fish', 2013, 2, 'Element', 'High', 'No Information'),"
+            " (:id, 'Morphology', 2019, 3, 'Element', 'Not High', 'Uncertain')"
         ), {"id": BRAY})
-        conn.execute(sa.text("INSERT INTO waterbody_figures (catchment_id, ranking) VALUES (:id, 68)"), {"id": BRAY})
+        conn.execute(sa.text(  # ranked above Bray: 3 points for Good and 0.8 for High, to Bray's 2 + 0.6
+            "INSERT INTO ea_classifications (catchment_id, item, year, cycle, level, status, certainty) VALUES"
+            " (:id, 'Ecological', 2019, 3, 'Ecological, chemical or quantitative status', 'Good', 'Uncertain'),"
+            " (:id, 'Morphology', 2019, 3, 'Element', 'High', 'Uncertain')"
+        ), {"id": HOLE})
+        for table, rows in rules.STARTING_ROWS.items():
+            conn.execute(app.state.schema.metadata.tables[table].insert(), rows)
         conn.execute(sa.text("INSERT INTO postcodes (postcode, catchment_id) VALUES ('EX36 3AA', :id)"), {"id": BRAY})
         conn.execute(sa.text(
             "INSERT INTO storm_overflows (catchment_id, year, site_name, latitude, spill_hours) VALUES"
@@ -622,14 +624,15 @@ def test_input_for_ai_has_the_waterbody_and_its_neighbours(app, client):
 
     chosen = section(text, "1. Bray")
     assert "- Ecological status: Moderate (2019)\n- Failing elements (2019): Phosphate\n" in chosen
-    assert "- Ranking: 68 of 5 rivers" in chosen
-    assert "- Area (ha): 4212.6" in chosen
+    assert "- Ranking: 2 of 2" in chosen  # worked out among the location's waterbodies, as the dashboard does
+    assert "- Area (ha): 10000" in chosen  # from its outline
     # EA Classifications as a grid: the latest cycle's status each year, broadest level first.
     assert (
         "| Item | Level | 2013 | 2019 | Certainty (latest) |\n|---|---|---|---|---|\n"
         "| Ecological | Ecological, chemical or quantitative status |  | Moderate | Very Certain |\n"
         "| Fish | Element | High |  | No Information |\n"
-        "| Phosphate | Element |  | Poor | Quite Certain |"
+        "| Phosphate | Element |  | Poor | Quite Certain |\n"
+        "| Morphology | Element |  | Not High | Uncertain |"
     ) in chosen
     # An intervention has its type's name; a | in a cell can't split it.
     assert "| 3 (Farm advice) | 1 |  | c.6 farms \\| more |" in chosen

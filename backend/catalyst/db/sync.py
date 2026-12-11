@@ -82,15 +82,27 @@ def apply_changes(
     database has changed since then, nothing is applied.
     """
     with engine.begin() as conn:
-        plan = _prepare(conn, schema)
-        if expected is not None and plan.summaries != expected:
-            raise PlanChangedError("the database changed since the plan was shown; run it again")
-        if plan.data_loss and not allow_data_loss:
-            raise DataLossError(f"{len(plan.data_loss)} change(s) would delete data")
-        operations = Operations(MigrationContext.configure(conn))
-        for change in plan.changes:
-            if change.op is not None:
-                operations.invoke(change.op)
+        return apply_in(conn, schema, expected=expected, allow_data_loss=allow_data_loss)
+
+
+def apply_in(
+    conn: sa.Connection,
+    schema: Schema,
+    *,
+    expected: list[str] | None = None,
+    allow_data_loss: bool = False,
+) -> Plan:
+    """apply_changes, in a transaction that's already open (so it can be one step of a bigger change, such as
+    catalyst.importers.store_data's): it's all undone if the transaction is."""
+    plan = _prepare(conn, schema)
+    if expected is not None and plan.summaries != expected:
+        raise PlanChangedError("the database changed since the plan was shown; run it again")
+    if plan.data_loss and not allow_data_loss:
+        raise DataLossError(f"{len(plan.data_loss)} change(s) would delete data")
+    operations = Operations(MigrationContext.configure(conn))
+    for change in plan.changes:
+        if change.op is not None:
+            operations.invoke(change.op)
     return plan
 
 

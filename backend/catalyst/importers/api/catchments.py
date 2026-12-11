@@ -6,7 +6,8 @@ with anything entered by hand:
 - the waterbody's shapefile (API): its details, catchment boundary and river line;
 - the waterbody's web page: its river length and upstream/downstream waterbodies,
   which the API doesn't provide;
-- the area, calculated from the boundary (it matches the EA's own figure).
+Its area isn't kept: it's worked out from the boundary where it's needed
+(`area_ha`), and matches the EA's own figure.
 """
 
 from __future__ import annotations
@@ -56,7 +57,7 @@ class Catchment:
     river_length_km: float
     boundary: dict  # GeoJSON geometry, in British National Grid
     river_line: dict  # GeoJSON geometry, in British National Grid
-    upstream: list[tuple[str, str]]  # (waterbody ID, name); only the IDs are saved
+    upstream: list[tuple[str, str]]  # (waterbody ID, name)
     downstream: list[tuple[str, str]]
     raw_files: dict[str, bytes]  # exactly as downloaded, kept for the record
 
@@ -282,6 +283,17 @@ def _unique(links: list[tuple[str, str]]) -> list[tuple[str, str]]:
 
 # --- Saving ----------------------------------------------------------------
 
+def neighbour_names(upstream: list[tuple[str, str]], downstream: list[tuple[str, str]]) -> dict[str, str]:
+    """The waterbodies up and downstream's names, by ID, as the EA's page gives them."""
+    return {waterbody_id: name for waterbody_id, name in [*upstream, *downstream] if name}
+
+
+def area_ha(boundary: sa.ColumnElement) -> sa.ColumnElement:
+    """A catchment's area in hectares, from its boundary (stored as latitude/longitude): in square metres on the
+    British National Grid, as the EA works it out."""
+    return sa.func.ST_Area(sa.func.ST_Transform(boundary, BNG)) / 10_000
+
+
 def imported_ids(conn: sa.Connection, schema: Schema) -> set[str]:
     """Every catchment in the catchments table."""
     return set(conn.scalars(sa.select(schema.metadata.tables["catchments"].c.id)))
@@ -302,11 +314,11 @@ def save(conn: sa.Connection, schema: Schema, catchments: list[Catchment]) -> No
             "id": c.id,
             **c.details,
             "river_length_km": c.river_length_km,
-            "area_ha": sa.func.ST_Area(boundary) / 10_000,  # square metres in British National Grid
             "boundary": sa.func.ST_Multi(sa.func.ST_Transform(boundary, WGS84)),
             "river_line": sa.func.ST_Multi(sa.func.ST_Transform(river_line, WGS84)),
             "upstream_ids": [waterbody_id for waterbody_id, _ in c.upstream],
             "downstream_ids": [waterbody_id for waterbody_id, _ in c.downstream],
+            "neighbour_names": neighbour_names(c.upstream, c.downstream),
             "imported_at": sa.func.now(),
         }
         statement = insert(table).values(values)

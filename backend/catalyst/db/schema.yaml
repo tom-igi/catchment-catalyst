@@ -65,11 +65,13 @@
 #                           the table needs a primary key, and its columns
 #                           can only be text, varchar(N), integer, bigint,
 #                           smallint, double, boolean or date.
-#                    input  worked out from a source file (one of the files
-#                           the original Power BI dashboard read), uploaded
-#                           in the admin page as it comes, with the original's
-#                           formulas. Say which with `input` (below). Same
-#                           rules as excel.
+#                    input  read from a source file (one of the files the
+#                           original Power BI dashboard read), uploaded in the
+#                           admin page as it comes. Its rows are matched to
+#                           catchments and its columns picked out, with
+#                           nothing worked out: the dashboard's figures are
+#                           worked out when it's published. Say which file with
+#                           `input` (below). Same rules as excel.
 #                  Leave it out for tables filled some other way (e.g. the
 #                  admin page's own records).
 #    input         For `filled_by: input`: the source file's code, in
@@ -83,9 +85,13 @@
 #  -----------------------------------------------------------------------------
 #  Two kinds of table
 #  -----------------------------------------------------------------------------
-#    tables        Core tables: the catchments, the locations and the list of
-#                  datasets.
-#    data_tables   One table per dataset (EA scores, habitat, livestock, ...).
+#    tables        Core tables: the catchments, the locations, the list of
+#                  datasets, and the rules the dashboard's figures are
+#                  worked out with when it's published (bands, factors and
+#                  points).
+#    data_tables   One table per dataset (EA facts, habitat, livestock, ...).
+#                  Each holds the data as it came: no rankings, ratings or
+#                  percentages, which are worked out when publishing.
 #                  Every data table must have a required catchment_id column
 #                  that references catchments.id, so every row belongs to a
 #                  catchment. The catchment ID is the EA WFD waterbody ID.
@@ -157,11 +163,10 @@ tables:
           - not designated artificial or heavily modified
           - not designated artificial or heavily modified
           - not designated artificial or heavily modified
-        description: Whether the EA designates the waterbody as artificial or heavily modified
-      area_ha:
-        type: double
-        example: [3174.75, 3993.15, 2752.27, 6134.91]
-        description: Catchment area in hectares, calculated from the boundary (matches the EA's figure)
+        description: >-
+          Whether the EA designates the waterbody as artificial or heavily
+          modified. (Its area isn't kept: it's worked out from the boundary
+          when the dashboards are published, and matches the EA's figure.)
       river_length_km:
         type: double
         example: [21.13, 23.86, 15.53, 20.52]
@@ -197,7 +202,19 @@ tables:
         description: >-
           Catchment IDs of the waterbodies this one flows into, from the EA.
           Look their names up in this table. Some (e.g. estuaries) aren't
-          imported yet, so have no row.
+          imported yet, so have no row: see Neighbour names.
+      neighbour_names:
+        type: jsonb
+        example:
+          - '{"GB108050008110": "Lower Little River Dart"}'
+          - '{"GB108050008080": "Brightley Stream", …}'
+          - '{"GB108050014490": "Taw (Bullow Brook to River Yeo)", …}'
+          - '{"GB540805015500": "TAW / TORRIDGE", …}'
+        description: >-
+          The names of the waterbodies upstream and downstream, by Catchment
+          ID, as the EA's page for this one gives them. The dashboard names
+          those that aren't imported (e.g. the TAW / TORRIDGE estuary) with
+          them.
       imported_at:
         type: timestamptz
         example: ["2026-10-29 14:38", "2026-10-29 14:38", "2026-10-29 14:38", "2026-10-29 14:38"]
@@ -268,6 +285,252 @@ tables:
           - "From Water UK's national storm overflows plan …"
         required: true
         description: What the "i" button shows, e.g. where the data comes from, how up to date it is, and any caveats
+
+  # ---------------------------------------------------------------------------
+  #  Rules: the bands, factors and points the dashboard's figures are worked
+  #  out with when it's published (catalyst/publish/figures.py). Typed in.
+  # ---------------------------------------------------------------------------
+
+  rating_bands:
+    title: Rating Bands
+    description: >-
+      How a figure becomes a level, such as a livestock density becoming High:
+      one row per level of each rule. The figure gets the level of the
+      highest band it reaches, and the band with "otherwise" if it reaches
+      none. Used for the Livestock Density Ratings, the Untreated Sewage,
+      Sewage (Private) and Livestock tiles, and Habitat's Relative Coverage.
+    filled_by: excel
+    columns:
+      rule:
+        type: text
+        example: [Livestock density, Livestock density, Livestock density, Untreated Sewage]
+        primary_key: true
+        description: >-
+          Which figure it rates: Livestock density (per km², on the Land Use
+          Data page), Habitat coverage (% of the waterbody's habitat areas),
+          or one of the Risk Levels tiles: Livestock (nitrogen and phosphate,
+          kg a year per km²), Untreated Sewage (storm overflow spill hours in
+          the latest year) or Sewage (Private) (properties on private
+          sewerage per hectare)
+      applies_to:
+        type: text
+        example: [Beef cattle, Beef cattle, Beef cattle, All]
+        primary_key: true
+        description: >-
+          The kind of livestock or habitat the band is for (e.g. Beef cattle,
+          Farmland), or All for a rule with one set of bands
+      level:
+        type: text
+        example: [High, Medium, Low, Very High]
+        primary_key: true
+        description: The level a figure in this band gets, e.g. High
+      comparison:
+        type: text
+        example: [above, above, otherwise, above]
+        required: true
+        description: >-
+          above (more than the value), at or above (the value or more), or
+          otherwise (the lowest band, with no value)
+      value:
+        type: double
+        example: [80, 30, null, 1440]
+        description: Where the band starts. Empty for otherwise.
+
+  rating_values:
+    title: Rating Values
+    description: >-
+      How a value becomes a level where the value is a word or a score, such
+      as ESME's River shade "No shade" being a High risk of Overheating: one
+      row per value. A value that isn't listed gets no level (an empty tile).
+    filled_by: excel
+    columns:
+      rule:
+        type: text
+        example: [ESME, ESME, ESME, ESME]
+        primary_key: true
+        description: Which figures it rates. ESME's indicators, for five of the Risk Levels tiles.
+      applies_to:
+        type: text
+        example: [Overheating, Overheating, Modification, Modification]
+        primary_key: true
+        description: >-
+          The tile: Modification (from ESME's R1 River Habitat Quality
+          Index), Runoff (R24 Runoff and Infiltration), Running Dry (R27
+          Abstraction sustainability), Invasive Species (R17 Invasive
+          non-native species) or Overheating (R10 River shade)
+      value:
+        type: text
+        example: [No shade, Shaded, "5", "1"]
+        primary_key: true
+        description: The value as ESME gives it, e.g. No shade, or a score from 1 to 5 (compared ignoring case)
+      level:
+        type: text
+        example: [High, Low, Very Low, Very High]
+        required: true
+        description: The level it gets, e.g. High
+
+  livestock_factors:
+    title: Livestock Factors
+    description: >-
+      The nitrogen and phosphate one of each kind of livestock gives a year,
+      for the Livestock tile: a waterbody's load is each kind's density times
+      these, added up. One row per kind of livestock, named as in Livestock.
+    filled_by: excel
+    columns:
+      livestock:
+        type: text
+        example: [Beef cattle, Dairy cattle, Pigs, Sheep]
+        primary_key: true
+        description: Beef cattle, Dairy cattle, Pigs, Poultry or Sheep, as in the Livestock table
+      nitrogen_kg:
+        type: double
+        example: [70, 110, 20, 13]
+        required: true
+        description: Kg of nitrogen one gives a year
+      phosphate_kg:
+        type: double
+        example: [13, 23, 5, 3]
+        required: true
+        description: Kg of phosphate one gives a year
+
+  ea_measures:
+    title: EA Measures
+    description: >-
+      The measured values on the EA Data page (e.g. Fish (EQR), Phosphate
+      (mg/l)), and how each is worked out from the EA's classification facts
+      (EA Facts) when publishing: which facts are its values, how they're
+      combined, its thresholds and how its status follows from them. Also
+      how it counts towards the Catchment Ranking. One row per measure.
+    filled_by: excel
+    columns:
+      measure:
+        type: text
+        example: [Fish (EQR), Inverts NTAXA (EQR), Phosphate (mg/l), pH Lower]
+        primary_key: true
+        description: The measure, named as on the EA Data page, e.g. Fish (EQR)
+      class_item:
+        type: text
+        example: [Fish, Invertebrates, Phosphate, pH]
+        required: true
+        description: >-
+          The EA's classification item it's shown with on the EA Data page.
+          An item with one measure shows its values in the item's own row,
+          coloured by the EA's status; one with several keeps its row of
+          statuses, with a row for each measure below it.
+      position:
+        type: integer
+        example: [1, 1, 1, 1]
+        required: true
+        description: Its place among its item's measures, 1 first
+      fact_class_item:
+        type: text
+        example: [Fish, Invertebrates, null, null]
+        description: Its facts' CLASS_ITEM_NAME in the EA's file, or empty for any
+      fact_name:
+        type: text
+        example: [EQR, null, Phosphate, pH (Lower)]
+        description: Its facts' FACT_NAME, or empty for any
+      fact_code:
+        type: text
+        example: [null, NTAXA_EQR, null, null]
+        description: Its facts' FACT_CODE, or empty for any
+      fact_set_type:
+        type: text
+        example: [null, Site, null, null]
+        description: Its facts' SET_TYPE_NAME, or empty for any
+      combined_by:
+        type: text
+        example: [average, average, median, median]
+        required: true
+        description: How a year's facts make its value, average or median
+      decimals:
+        type: integer
+        example: [3, 3, 3, 2]
+        required: true
+        description: >-
+          Decimal places it's shown with (rounded halves up). Its status is
+          worked out before it's rounded.
+      status_rule:
+        type: text
+        example: [at or above, above, below, above]
+        required: true
+        description: >-
+          How its status follows from its thresholds: at or above (High at or
+          above the High threshold, and so on, Bad below Poor), above (High
+          above the High threshold, and so on, Bad at or below Poor) or below
+          (lower is better: High below the High threshold, and so on, Bad at
+          or above Poor)
+      high:
+        type: double
+        example: [0.7, 0.8, null, null]
+        description: The High threshold, where it's fixed (biology). Empty to use the EA's boundaries (below).
+      good:
+        type: double
+        example: [0.4, 0.68, null, null]
+      moderate:
+        type: double
+        example: [0.2, 0.56, null, null]
+      poor:
+        type: double
+        example: [0.03, 0.47, null, null]
+      boundary_class_item:
+        type: text
+        example: [null, null, Phosphate, pH Lower]
+        description: >-
+          Where the thresholds aren't fixed: the CLASS_ITEM_NAME of the EA's
+          boundary facts (e.g. "Good/Moderate Boundary - mg/l"), from the
+          latest year that has them (the largest, if several)
+      boundary_unit:
+        type: text
+        example: [null, null, mg/l, pH Unit]
+        description: ...and the unit at the end of their FACT_NAME, e.g. mg/l
+      ranking_group:
+        type: text
+        example: [Fish, Invertebrates, Phosphate, null]
+        description: >-
+          The Catchment Ranking's parameter it scores towards (measures in
+          one group are averaged first, e.g. the two Invertebrates). Empty
+          if it doesn't count (pH is scored by its status: see Ranking
+          Points).
+      ranking_worst:
+        type: double
+        example: [0, 0, 0.6, null]
+        description: >-
+          For the ranking, the value that scores 0, at the bad end of the
+          scale (a value from there to the Poor threshold scores 0 to 0.2,
+          Poor to Moderate 0.2 to 0.4, and so on)
+      ranking_best:
+        type: double
+        example: [1, 1.7, 0, null]
+        description: ...and the value that scores 1, at the good end (High to here scores 0.8 to 1)
+
+  ranking_points:
+    title: Ranking Points
+    description: >-
+      Points for a status in the Catchment Ranking (the North Devon
+      Biosphere's method). A waterbody's score is its points for its
+      ecological status, plus the average of its parameters' scores, each 0
+      to 1: Hydrological Regime, Morphology and pH from their statuses here,
+      the rest from their values (see EA Measures). The waterbody with the
+      highest score ranks 1.
+    filled_by: excel
+    columns:
+      item:
+        type: text
+        example: [Ecological, Ecological, Hydrological Regime, pH]
+        primary_key: true
+        description: >-
+          The EA's classification item: Ecological (its latest status, the
+          2025 class where there is one), Hydrological Regime, Morphology or
+          pH (their latest statuses)
+      status:
+        type: text
+        example: [Good, Moderate, Supports Good, High]
+        primary_key: true
+      points:
+        type: double
+        example: [3, 2, 0.6, 0.8]
+        required: true
 
   uploads:
     title: Uploads
@@ -345,10 +608,10 @@ tables:
       changes:
         type: jsonb
         example:
-          - '{"livestock": [1, 459, 0], "livestock_pressure": [92, 0, 0]}'
+          - '{"livestock": [0, 460, 0]}'
           - '{"habitat_land_use": [0, 459, 0]}'
           - '{"phosphate_sources": [0, 401, 0], "phosphate_point_diffuse": [364, 0, 0]}'
-          - '{"ea_scores": [0, 10, 0], "ea_thresholds": [0, 0, 0]}'
+          - '{"ea_facts": [0, 10, 0]}'
         description: >-
           For a source file: the rows added, changed and deleted in each table
           it fills (the three columns above are their totals). Empty for an
@@ -366,7 +629,7 @@ tables:
           - '{"ea_scores": {"waterbody": "Waldon", "in": {...}, "out": {...}, "steps": {...}}}'
         description: >-
           A few of the file's rows, and what each table it fills makes of
-          them, for the admin page's Transformation panels (see
+          them, for what goes where on the admin page (see
           catalyst/admin/examples.py). Made from the file, so it can be made
           again; empty for uploads before 20 November 2026 until it is
 
@@ -403,11 +666,15 @@ data_tables:
   #  about a whole location, which have a location_id instead.
   # ---------------------------------------------------------------------------
 
-  ea_scores:
-    title: EA Scores
+  ea_facts:
+    title: EA Facts
     description: >-
-      The measured values behind the EA's statuses (e.g. Fish (EQR) 0.36): one
-      row per catchment, measure and year.
+      The EA's classification facts behind the EA Data page, as the EA sends
+      them: each monitoring site's measured values (e.g. a fish EQR, a
+      phosphate reading) and each waterbody's class boundaries (e.g. its
+      Good/Moderate boundary for phosphate), by year. Only the facts a
+      measure in EA Measures uses are kept. The EA Data page's values,
+      thresholds and statuses are worked out from them when publishing.
     filled_by: input
     input: ea_classification_facts
     columns:
@@ -416,33 +683,59 @@ data_tables:
         example: [GB108050014460, GB108050014460, GB108050014460, GB108050014460]
         primary_key: true
         references: catchments.id
-      measure:
+      class_item:
         type: text
-        example: [Fish (EQR), Fish (EQR), Phosphate (mg/l), Phosphate (mg/l)]
+        example: [Fish, Phosphate, Phosphate, Phosphate]
         primary_key: true
-        description: The measure, named as on the EA Data page, e.g. Fish (EQR), Phosphate (mg/l), pH Lower
+        description: The EA's CLASS_ITEM_NAME, e.g. Fish
       year:
         type: integer
-        example: [2019, 2022, 2016, 2022]
+        example: [2022, 2022, 2022, 2022]
         primary_key: true
-        description: Classification year, e.g. 2022
-      status:
+        description: The EA's CAL_YEAR
+      site_id:
         type: text
-        example: [Moderate, Moderate, Good, Moderate]
+        example: ["9869", "73020802", "73020802", "73020802"]
+        primary_key: true
+        description: The EA's SITE_ID, the monitoring site
+      fact_set:
+        type: integer
+        example: [6570, 4146, 4146, 4146]
+        primary_key: true
+        description: The EA's FACT_SET_UID, the set of facts it's one of
+      fact_code:
+        type: text
+        example: [EQR, PC_CON_PHOSPHATE, REF_GM_MG_L, REF_HG_MG_L]
+        primary_key: true
+        description: The EA's FACT_CODE
+      copy:
+        type: integer
+        example: [1, 1, 1, 1]
+        primary_key: true
         description: >-
-          The value's status (High, Good, Moderate, Poor or Bad) from its
-          thresholds, which colours it. Where the EA classifies the item itself
-          (e.g. Fish), the dashboard uses the EA's status instead.
+          1, or 2 for the second of two facts the EA's file has twice (they
+          differ only in their explanation). Both count, as in the original.
+      fact_name:
+        type: text
+        example: [EQR, Phosphate, Good/Moderate Boundary - mg/l, High/Good Boundary - mg/l]
+        required: true
+        description: The EA's FACT_NAME
+      set_type:
+        type: text
+        example: [Survey, Sample, Sample, Sample]
+        description: The EA's SET_TYPE_NAME
       value:
         type: double
-        example: [0.382, 0.363, 0.048, 0.057]
-        description: The measured value, e.g. Fish EQR 0.36 or phosphate 0.057 mg/l
+        example: [0.3626, 0.057, 0.054, 0.027]
+        required: true
+        description: The EA's FACTVALUE, as a number
 
   habitat_land_use:
     title: Habitat & Land Use
     description: >-
-      Area of each habitat type in each catchment, its share of the
-      catchment's habitat areas, and its relative coverage.
+      The area of each habitat type in each catchment, from Natural England's
+      habitat map, as it comes. Its hectares, its share of the catchment's
+      habitat areas and its relative coverage are worked out when publishing.
     filled_by: input
     input: habitat
     columns:
@@ -456,21 +749,11 @@ data_tables:
         example: [Farmland, Woodland, Not Farmed, Urban]
         primary_key: true
         description: Farmland, Not Farmed, Urban, Wetland or Woodland
-      area_ha:
+      area_m2:
         type: double
-        example: [1710.55, 439.26, 423.15, 91.29]
+        example: [17105500, 4392600, 4231500, 912900]
         required: true
-        description: Area in hectares
-      percent_of_catchment:
-        type: double
-        example: [62.16, 15.96, 15.38, 3.32]
-        description: The habitat's share of all the catchment's habitat areas added up, in %
-      relative_coverage:
-        type: text
-        example: [High, Medium, Medium, Medium]
-        description: >-
-          Low, Medium or High, from the % of catchment, with bands for each
-          habitat (shown on the admin page)
+        description: Area in square metres, as Natural England's file gives it (SUM_SHAPE_Area)
 
   ea_classifications:
     title: EA Classifications
@@ -672,33 +955,6 @@ data_tables:
         description: Spills, counted with the 12-24h count method
 
 
-  sewage_overflow_pressure:
-    title: Sewage Overflow Pressure
-    description: >-
-      The Untreated Sewage risk tile: each catchment's total storm overflow
-      spill hours in the latest year, and the risk level they make.
-    filled_by: api
-    columns:
-      catchment_id:
-        type: text
-        example: [GB108050014460, GB108050014340, GB108050013950, GB108050008080]
-        primary_key: true
-        references: catchments.id
-      year:
-        type: integer
-        example: [2025, 2025, 2025, 2025]
-        required: true
-        description: The year of the returns the hours are from (the latest)
-      spill_hours:
-        type: double
-        example: [2185.66, 5301.33, 41.82, 4.47]
-        required: true
-        description: The hours all the catchment's storm overflows spilled that year. 0 if it has none.
-      pressure:
-        type: text
-        example: [Very High, Very High, Very Low, Very Low]
-        required: true
-        description: Very Low, Low, Medium, High or Very High, from the spill hours
   river_obstacles:
     title: River Obstacles
     description: >-
@@ -823,13 +1079,14 @@ data_tables:
         example: [Med-High, Med-High, Med-High, Medium]
         description: How confident the hypothesis is, shown after its heading, e.g. Low, Medium, Med-High, High
 
-  esme_risk_levels:
-    title: ESME Risk Levels
+  esme_indicators:
+    renamed_from: esme_risk_levels
+    title: ESME Indicators
     description: >-
-      Five of the risk tiles (Modification, Runoff, Running Dry, Invasive
-      Species and Overheating), each from one of ESME's (Ecosystem Service Map
-      Explorer) indicators for the river. Each is Very Low, Low, Medium, High
-      or Very High.
+      Five of ESME's (Ecosystem Service Map Explorer) indicators for each
+      river, as ESME gives them. Five of the Risk Levels tiles
+      (Modification, Runoff, Running Dry, Invasive Species and Overheating)
+      are worked out from them when publishing, with Rating Values.
     filled_by: input
     input: esme
     columns:
@@ -841,52 +1098,33 @@ data_tables:
       habitat_quality:
         type: integer
         example: [4, 3, 3, 3]
-        description: ESME's R1 River Habitat Quality Index, 1 (very low) to 5 (very high)
-      modification:
-        type: text
-        example: [Low, Medium, Medium, Medium]
-        description: The Modification tile, from the habitat quality
+        description: ESME's R1 River Habitat Quality Index, 1 (very low) to 5 (very high). The Modification tile.
       runoff_and_infiltration:
         type: integer
         example: [2, 3, 2, 3]
-        description: ESME's R24 Runoff and Infiltration, 1 to 5 (5 holds the most rain back)
-      runoff:
-        type: text
-        example: [High, Medium, High, Medium]
-        description: The Runoff tile, from runoff and infiltration
+        description: ESME's R24 Runoff and Infiltration, 1 to 5 (5 holds the most rain back). The Runoff tile.
       abstraction_sustainability:
         type: integer
         example: [5, 5, 5, 2]
-        description: ESME's R27 Abstraction sustainability, 1 to 5 (5 is the most sustainable)
-      running_dry:
-        type: text
-        example: [Very Low, Very Low, Very Low, High]
-        description: The Running Dry tile, from abstraction sustainability
+        description: ESME's R27 Abstraction sustainability, 1 to 5 (5 is the most sustainable). The Running Dry tile.
       invasive_species_found:
         type: text
         example: ["No", One species, "No", "No"]
-        description: ESME's R17 Invasive non-native species, e.g. No or One species
-      invasive_species:
-        type: text
-        example: [Low, High, Low, Low]
-        description: The Invasive Species tile
+        description: ESME's R17 Invasive non-native species, e.g. No or One species. The Invasive Species tile.
       river_shade:
         type: text
         example: [Shaded, Shaded, Shaded, Medium shade]
-        description: ESME's R10 River shade, e.g. Shaded, Medium shade or No shade
-      overheating:
-        type: text
-        example: [Low, Low, Low, Medium]
-        description: The Overheating tile, from the river shade
+        description: ESME's R10 River shade, e.g. Shaded, Medium shade or No shade. The Overheating tile.
 
   waterbody_figures:
-    renamed_from: waterbody_lookup
     title: Waterbody Figures
     description: >-
-      The Waterbody Lookup's figures, one row per catchment: its ranking, its
-      2025 ecological class, its river information, its number of farms and
-      its properties on public and private sewerage. A figure the lookup
-      doesn't have is left empty.
+      The figures only the Waterbody Lookup has, one row per catchment, as
+      the North Devon Biosphere types them: its 2025 ecological class, its
+      river system, its number of farms and its properties on public and
+      private sewerage. A figure the lookup doesn't have is left empty. (The
+      ranking is worked out when publishing, and the area, river length and
+      rivers up and downstream come from Catchments.)
     filled_by: input
     input: waterbody_lookup
     columns:
@@ -895,13 +1133,6 @@ data_tables:
         example: [GB108050014460, GB108050014340, GB108050013950, GB108050008080]
         primary_key: true
         references: catchments.id
-      ranking:
-        type: integer
-        example: [68, 58, 47, 86]
-        description: >-
-          The catchment's ranking, shown as e.g. "Catchment Ranking: 68/92" on
-          every Waterbody Dashboard page (the 92 is the location's number of
-          river waterbodies)
       ecological_class_year:
         type: integer
         example: [2025, 2025, 2025, 2025]
@@ -911,32 +1142,12 @@ data_tables:
         example: [Moderate, Moderate, Moderate, Poor]
         description: >-
           High, Good, Moderate, Poor or Bad. The maps' colours, the class
-          counts and that year in EA Ecological Classification use it in place
-          of the EA's own
-      catchment_area_ha:
-        type: double
-        example: [2752.02, 6134.36, 1097.57, 3172.4]
-        description: The catchment's area in hectares (River Information, on the Land Use Data page)
-      river_length_km:
-        type: double
-        example: [13.85, 19.84, 8.05, 20.36]
-        description: The river's length in km
+          counts, the ranking and that year in EA Ecological Classification
+          use it in place of the EA's own
       river_system:
         type: text
         example: [Taw, Taw, Taw, Torridge]
         description: e.g. Taw, Torridge, Lyn or Coastal
-      upstream_rivers:
-        type: text
-        example: [Newton Tracey Stream, "Upper Little Dart, Huntacott Water, Sturcombe River", None, None]
-        description: The rivers upstream, by name, separated by commas, or None
-      downstream_rivers:
-        type: text
-        example:
-          - Taw (River Mole to Estuary)
-          - Taw (Little Dart to River Mole)
-          - Bray (Mole to Hole Water)
-          - Middle River Okemont
-        description: The rivers (or e.g. Sea) downstream, by name, separated by commas
       number_of_farms:
         type: integer
         example: [68, 115, 21, 13]
@@ -948,47 +1159,10 @@ data_tables:
       private_sewerage_properties:
         type: integer
         example: [467, 1295, 1428, 826]
-        description: Properties on private sewerage (e.g. septic tanks)
-      private_sewerage_per_ha:
-        type: double
-        example: [0.17, 0.211, 1.3, 0.26]
-        description: Properties on private sewerage per hectare of the catchment (its area in the Waterbody Lookup)
-      private_sewerage_rating:
-        type: text
-        example: [Medium, Medium, Very High, Medium]
-        description: Very Low, Low, Medium, High or Very High, from private sewerage per hectare. The Sewage (Private) tile in Risk Levels
-
-  ea_thresholds:
-    title: EA Thresholds
-    description: >-
-      The Poor, Moderate, Good and High thresholds for each measure in EA
-      Scores, per catchment, as some depend on the river's type. Fixed for
-      biology; the waterbody's latest boundaries for physico-chemistry.
-    filled_by: input
-    input: ea_classification_facts
-    columns:
-      catchment_id:
-        type: text
-        example: [GB108050014460, GB108050014460, GB108050014460, GB108050014460]
-        primary_key: true
-        references: catchments.id
-      measure:
-        type: text
-        example: [Fish (EQR), Inverts NTAXA (EQR), Phosphate (mg/l), "Dissolved Oxygen (%)"]
-        primary_key: true
-        description: The measure, named as on the EA Data page and in EA Scores
-      poor:
-        type: double
-        example: [0.03, 0.47, 0.927, 50]
-      moderate:
-        type: double
-        example: [0.2, 0.56, 0.143, 64]
-      good:
-        type: double
-        example: [0.4, 0.68, 0.054, 75]
-      high:
-        type: double
-        example: [0.7, 0.8, 0.027, 80]
+        description: >-
+          Properties on private sewerage (e.g. septic tanks). Per hectare of
+          the catchment, it's the Sewage (Private) tile, worked out when
+          publishing.
 
   # ---------------------------------------------------------------------------
   #  Waterbody Dashboard: land use and sewerage, one catchment at a time
@@ -998,8 +1172,9 @@ data_tables:
   livestock:
     title: Livestock
     description: >-
-      The number of each kind of livestock in each catchment, with its density
-      and density rating.
+      The number of each kind of livestock in each catchment, and its density,
+      as APHA gives them. Each density's rating, and the Livestock tile, are
+      worked out when publishing.
     filled_by: input
     input: apha_livestock
     columns:
@@ -1027,46 +1202,6 @@ data_tables:
         type: double
         example: [29.67, 41.4, 202.37, 0.0694]
         description: Number per square kilometre (100 ha), as APHA gives it. 0 where APHA gives none.
-      density_rating:
-        type: text
-        example: [Low, Medium, Medium, Low]
-        required: true
-        description: Low, Medium or High, from the density (the bands for each kind of livestock are on the admin page)
-
-  livestock_pressure:
-    title: Livestock Pressure
-    description: >-
-      The nitrogen and phosphate from each catchment's livestock (estimated
-      from their densities), and the pressure that puts on the river: the
-      Livestock risk tile.
-    filled_by: input
-    input: apha_livestock
-    columns:
-      catchment_id:
-        type: text
-        example: [GB108050014460, GB108050014340, GB108050013950, GB108050008080]
-        primary_key: true
-        references: catchments.id
-      nitrogen_load:
-        type: double
-        example: [11877.59, 18086.25, 11376.2, 7078.46]
-        required: true
-        description: Nitrogen from livestock, in kg per year per square kilometre
-      phosphate_load:
-        type: double
-        example: [3240.13, 5779.71, 3921.91, 1405.88]
-        required: true
-        description: Phosphate from livestock, in kg per year per square kilometre
-      nitrogen_and_phosphate_load:
-        type: double
-        example: [15117.73, 23865.96, 15298.11, 8484.34]
-        required: true
-        description: The two added up, in kg per year per square kilometre
-      pressure:
-        type: text
-        example: [Medium, High, Medium, Low]
-        required: true
-        description: Very Low, Low, Medium, High or Very High, from the nitrogen and phosphate load
 
   phosphate_sources:
     title: Phosphate Sources
@@ -1133,8 +1268,9 @@ data_tables:
     title: Sewerage Improvements
     description: >-
       The water company's planned improvements to its storm overflows, from
-      Water UK's national plan: a row per overflow, named with Water UK's ID
-      where a site has several.
+      Water UK's national plan, as it gives them: a row per overflow. Where a
+      site has several overflows into one waterbody, the dashboard names each
+      with its Unique ID.
     filled_by: input
     input: water_company_plans
     columns:
@@ -1143,21 +1279,22 @@ data_tables:
         example: [GB108050014460, GB108050014460, GB108050008100, GB108050008100]
         primary_key: true
         references: catchments.id
+      unique_id:
+        type: text
+        example: [SWW0912, SWW1520, SWW0562, SWW0563]
+        primary_key: true
+        description: Water UK's Unique ID for the overflow
       site_name:
         type: text
-        example:
-          - HIGH BICKINGTON STW
-          - YARNSCOMBE SEWAGE TREATMENT WORKS
-          - NORTH STREET CSO
-          - OLD GATEWAY 1 COMBINED SEWER OF
-        primary_key: true
+        example: [HIGH BICKINGTON STW, YARNSCOMBE STW, OKEHAMPTON STW, OKEHAMPTON STW]
+        description: Water UK's EA site name (empty if it has none, when the dashboard shows the Unique ID)
       improvements:
         type: text
         example:
-          - "Storage, New screen, Operational (e.g. blockages) …"
-          - New screen. Other improvements to be confirmed
-          - "Storage, New screen, Operational (e.g. blockages), Bespoke …"
-          - "Storage, New screen, Operational (e.g. blockages) …"
+          - Storage
+          - Storage
+          - Storage and treatment
+          - Storage and treatment
       completion_year:
         type: integer
         example: [2035, 2040, 2040, 2040]
@@ -1174,11 +1311,13 @@ data_tables:
     title: Intervention Types
     description: >-
       Each type of intervention (e.g. Investment in STWs, Removing barriers),
-      numbered as on the page: its line in the Intervention Summary, and its
-      page in Interventions Detail (what it is, its progress, and its
-      waterbodies from Intervention Waterbodies, in groups under headings).
-      The summary's figures are as typed, so they can be rounded; its totals
-      are added up from them. Text can have paragraphs, bullets, bold and
+      numbered as on the page: its line in the Intervention Summary, its page
+      in Interventions Detail (what it is, its progress, and its waterbodies
+      from Intervention Waterbodies, in groups under headings), and its costs
+      in Unit Cost of Interventions (if it has a typical cost). The summary's
+      No. of RWBs and Estimated Cost are counted and added up from
+      Intervention Waterbodies when publishing; its % Available and %
+      Delivered are as typed. Text can have paragraphs, bullets, bold and
       links, written as described under Location Text.
     filled_by: excel
     columns:
@@ -1201,6 +1340,7 @@ data_tables:
           - "Regulatory enforcement to drive compliance with Farming …"
           - Dairy/beef cattle slurry management support
         required: true
+        description: Its name, in the Intervention Summary, Interventions Detail and Unit Cost of Interventions
       button:
         type: text
         example:
@@ -1221,14 +1361,6 @@ data_tables:
           The part of the Intervention Summary table it's in, by the part's
           heading, e.g. Secondary interventions. Each part ends with its total,
           and the parts are in the order of their lowest number.
-      summary_rwbs:
-        type: integer
-        example: [40, 33, 48, 14]
-        description: Intervention Summary, No. of RWBs (river water bodies)
-      summary_cost:
-        type: double
-        example: [120000000, 231000000, 1300000, 7300000]
-        description: Intervention Summary, Estimated Cost, in £ (e.g. 120000000 for £120m)
       percent_available:
         type: integer
         example: [100, 100, 100, 20]
@@ -1248,7 +1380,7 @@ data_tables:
           - "Reduce the frequency and duration of storm overflow …"
           - "Environment Agency inspections, investigation and …"
           - "Support farms to improve slurry handling, storage …"
-        description: Interventions Detail, Description
+        description: Interventions Detail, Description; and Unit Cost of Interventions, after "Intervention:"
       lead_organisation:
         type: text
         example:
@@ -1256,7 +1388,7 @@ data_tables:
           - South West Water
           - Environment Agency
           - "Farmers, advisers, Environment Agency, grant programmes and …"
-        description: Interventions Detail, Lead delivery organisation
+        description: Interventions Detail, Lead delivery organisation; and Unit Cost of Interventions, after "Delivery lead:"
       river_water_bodies:
         type: text
         example: ["13 highest priority, 27 secondary priority", "33", "48 (21 priority, 27 secondary)", "14"]
@@ -1288,7 +1420,7 @@ data_tables:
           - AMP 8-10
           - Included within existing statutory activity
           - Not yet clear
-        description: Interventions Detail, Funding route / source
+        description: Interventions Detail, Funding route / source; and Unit Cost of Interventions, after "Funding route:"
       ecological_benefit:
         type: text
         example:
@@ -1300,7 +1432,22 @@ data_tables:
       cost_confidence:
         type: text
         example: ["Medium (£3m is a very broad average)", Medium, Medium-high, Low-medium]
-        description: Interventions Detail, Confidence in costings
+        description: Interventions Detail, Confidence in costings; and Unit Cost of Interventions, after "Cost confidence:"
+      typical_cost:
+        type: text
+        example:
+          - "- Small works: £1m - Medium works: £3m - Large works: £8m+ …"
+          - "- £1m for small project - £10m for large project - Average …"
+          - "- 1 dedicated agricultural regulatory officer: £80,000 per …"
+          - "- 1 dedicated farm adviser: £80,000 per year (fully loaded …"
+        description: >-
+          Unit Cost of Interventions, under "Typical cost:", usually as bullets,
+          ending with the average assumption used. An intervention without one
+          isn't on that page.
+      cost_notes:
+        type: text
+        example: [null, null, null, "**Notes:** the £30,000 assumption reflects the average …"]
+        description: Unit Cost of Interventions, shown last, e.g. a note about the assumption
       progress:
         type: text
         example:
@@ -1371,75 +1518,6 @@ data_tables:
       lead:
         type: text
         example: [To establish, To establish, SWW, EA]
-
-  intervention_unit_costs:
-    title: Intervention Unit Costs
-    description: >-
-      The indicative cost of each type of intervention: one row per type,
-      numbered as in Intervention Types. The text above them is in Location
-      Text. Text can have paragraphs, bullets, bold and links, written as
-      described under Location Text.
-    filled_by: excel
-    columns:
-      location_id:
-        type: integer
-        example: [1, 1, 1, 1]
-        primary_key: true
-        references: locations.id
-        description: The location (see the Locations table), e.g. 1 for North Devon
-      number:
-        type: integer
-        example: [1, 2, 3, 4]
-        primary_key: true
-        description: Its number on the page, as in Intervention Types
-      title:
-        type: text
-        example:
-          - Investment in Sewage Treatment Works (phosphate reduction)
-          - Investment in Storm Overflows
-          - Regulatory Enforcement
-          - Dairy & Beef Slurry Management Support
-        required: true
-      intervention:
-        type: text
-        example:
-          - "reduce phosphorus and other pollutant discharges from …"
-          - "reduce the frequency and duration of storm overflow spills …"
-          - "Environment Agency inspections, investigation and …"
-          - "Support farms to improve slurry handling, storage …"
-        description: Shown after "Intervention:"
-      delivery_lead:
-        type: text
-        example:
-          - South West Water
-          - South West Water
-          - Environment Agency
-          - "farmers, advisers, Environment Agency, grant programmes and …"
-        description: Shown after "Delivery lead:"
-      typical_cost:
-        type: text
-        example:
-          - "- Small works: £1m - Medium works: £3m - Large works: £8m+ …"
-          - "- £1m for small project - £10m for large project - Average …"
-          - "- 1 dedicated agricultural regulatory officer: £80,000 per …"
-          - "- 1 dedicated farm adviser: £80,000 per year (fully loaded …"
-        description: Shown under "Typical cost:", usually as bullets, ending with the average assumption used
-      funding_route:
-        type: text
-        example:
-          - water company investment (AMP programmes)
-          - water company investment (AMP programmes)
-          - included within existing statutory activity
-          - "farmer investment, DEFRA slurry infrastructure grants …"
-        description: Shown after "Funding route:"
-      cost_confidence:
-        type: text
-        example: [medium, medium, medium-high, medium]
-        description: Shown after "Cost confidence:"
-      notes:
-        type: text
-        example: [null, null, null, "**Notes:** the £30,000 assumption reflects the average …"]
-        description: Shown last, e.g. a note about the assumption
 
   # ---------------------------------------------------------------------------
   #  About a whole location
@@ -1539,7 +1617,7 @@ data_tables:
           - "(the Exe's text)"
           - "(the Tamar's text)"
           - "(South Devon's text)"
-        description: Intervention Management, Unit Cost of Interventions, the box above the costs (which are in Intervention Unit Costs)
+        description: Intervention Management, Unit Cost of Interventions, the box above the costs (which are in Intervention Types)
       intervention_summary:
         type: text
         example:

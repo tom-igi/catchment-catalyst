@@ -14,10 +14,11 @@ planned?" holds the delivery year, and "Rainfall Improvement Target Delivery
 Year" holds Y or blank. The original showed the first (as the year), and so
 does this; if a later file puts the year under the right heading, that's used.
 
-The original's table added up rows with the same site and improvements list,
-so two overflows at one works showed as one row with their years added
-together. Here each overflow keeps its own row, and where a site has several
-in a waterbody, each is named with Water UK's ID, e.g. OKEHAMPTON STW (SWW0562).
+Each overflow keeps its own row, by Water UK's Unique ID. (The original's
+table added up rows with the same site and improvements list, so two overflows
+at one works showed as one row with their years added together.) Where a site
+has several in a waterbody, the dashboard names each with its ID, e.g.
+OKEHAMPTON STW (SWW0562).
 """
 
 from __future__ import annotations
@@ -44,30 +45,27 @@ def year(row: SourceRow) -> int | None:
 
 
 def work_out(rows: list[SourceRow], problems: list[str], notes: list[str]) -> dict[str, list[FileRow]]:
-    by_site: dict[tuple[str, str], list[SourceRow]] = {}
+    improvements, first_line = [], {}
     for row in rows:
-        site = row.cells.get(SITE) or row.cells.get(ID)
-        if site is None:
-            problems.append(f"{row.where}: has no {SITE} or {ID}.")
+        unique_id = row.cells.get(ID)
+        if unique_id is None:
+            problems.append(f"{row.where}: has no {ID}.")
             continue
-        by_site.setdefault((row.catchment_id, str(site)), []).append(row)
-    improvements, names = [], {}
-    for (catchment_id, site), site_rows in by_site.items():
-        for row in site_rows:
-            name = site if len(site_rows) == 1 else f"{site} ({row.cells.get(ID) or row.line})"
-            if (catchment_id, name) in names:
-                problems.append(f"Rows {names[catchment_id, name]} and {row.line} are both for {name}.")
-                continue
-            names[catchment_id, name] = row.line
-            spills, _ = count(row, SPILLS, problems, blank=None)
-            text = row.cells.get(IMPROVEMENTS)
-            improvements.append(FileRow(row.line, {
-                "catchment_id": catchment_id,
-                "site_name": name,
-                "improvements": str(text) if text is not None else None,
-                "completion_year": year(row),
-                "predicted_spills_per_year": spills,
-            }))
+        key = (row.catchment_id, str(unique_id))
+        if key in first_line:
+            problems.append(f"Rows {first_line[key]} and {row.line} are both {unique_id}.")
+            continue
+        first_line[key] = row.line
+        spills, _ = count(row, SPILLS, problems, blank=None)
+        site, text = row.cells.get(SITE), row.cells.get(IMPROVEMENTS)
+        improvements.append(FileRow(row.line, {
+            "catchment_id": row.catchment_id,
+            "unique_id": str(unique_id),
+            "site_name": str(site) if site is not None else None,
+            "improvements": str(text) if text is not None else None,
+            "completion_year": year(row),
+            "predicted_spills_per_year": spills,
+        }))
     return {"sewerage_improvements": improvements}
 
 
@@ -86,9 +84,9 @@ WATER_COMPANY_PLANS = Input(
     url="https://www.water.org.uk/overflows-plan",
     steps={"sewerage_improvements": (
         Step(
-            ("site_name",), (SITE, ID),
-            f"{SITE}. Where a site has several overflows into one waterbody, each keeps its own row, named with its {ID}, "
-            "e.g. OKEHAMPTON STW (SWW0562).",
+            ("unique_id", "site_name"), (ID, SITE),
+            f"As they are: a row for each overflow. Where a site has several overflows into one waterbody, the "
+            f"dashboard names each with its {ID}, e.g. OKEHAMPTON STW (SWW0562).",
             f"The Scorecard's table of {SHEET}: EA site name and Improvements List",
         ),
         Step(("improvements",), (IMPROVEMENTS,), "As it is.", f"{SHEET}[Improvements List]"),

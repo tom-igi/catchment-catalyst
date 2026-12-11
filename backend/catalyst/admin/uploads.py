@@ -4,7 +4,7 @@ Every file that gets as far as a preview gets a row in the uploads table, with
 the file kept exactly as it was uploaded (its `file` column), so it's in the
 database's backups. (Until 20 November 2026 they were kept in imports/raw/.)
 The file is only read when it's needed: the lists here leave it out, and its
-examples (the Transformation panels' real data, catalyst.admin.examples) too.
+examples (the real data in What goes where, catalyst.admin.examples) too.
 
 An upload is either an Excel file for one table (1 to 1), or a source file,
 which can fill several tables. Either way its changes are a Comparison per

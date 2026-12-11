@@ -1,7 +1,7 @@
 {# Intervention Management: five focus areas, laid out as on the North Devon Biosphere's
-   pages. Their text is in Location Text; the summary table and Interventions Detail are
-   from Intervention Types and Intervention Waterbodies; Unit Cost of Interventions is
-   from Intervention Unit Costs. A focus area is shown empty until its data is there. #}
+   pages. Their text is in Location Text; the summary table, Interventions Detail and Unit
+   Cost of Interventions are from Intervention Types (and the first two from Intervention
+   Waterbodies too). A focus area is shown empty until its data is there. #}
 {% extends "focus-areas.html" %}
 {% block note %}{% endblock %}
 {% block section %}
@@ -18,16 +18,16 @@
 {% endif %}
 {% for cost in figures.unit_costs() %}
 <div class="focus-body unit-cost">
-  <h3>{{ cost.number }}. {{ cost.title }}</h3>
-  {% if cost.intervention %}<p><strong>Intervention:</strong> {{ cost.intervention }}</p>{% endif %}
-  {% if cost.delivery_lead %}<p><strong>Delivery lead:</strong> {{ cost.delivery_lead }}</p>{% endif %}
+  <h3>{{ cost.number }}. {{ cost.name }}</h3>
+  {% if cost.description %}<p><strong>Intervention:</strong> {{ cost.description }}</p>{% endif %}
+  {% if cost.lead_organisation %}<p><strong>Delivery lead:</strong> {{ cost.lead_organisation }}</p>{% endif %}
   {% if cost.typical_cost %}
   <p><strong>Typical cost:</strong></p>
   {{ cost.typical_cost | formatted }}
   {% endif %}
   {% if cost.funding_route %}<p><strong>Funding route:</strong> {{ cost.funding_route }}</p>{% endif %}
   {% if cost.cost_confidence %}<p><strong>Cost confidence:</strong> {{ cost.cost_confidence }}</p>{% endif %}
-  {{ cost.notes | formatted }}
+  {{ cost.cost_notes | formatted }}
 </div>
 {% endfor %}
 

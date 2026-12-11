@@ -132,7 +132,7 @@
 {% endif %}
 {% endfor %}
 
-<p class="muted">"Row" is the row number in your {{ "file" if source_file else "Excel file" }}{{ " that each row was worked out from" if source_file else "" }}.</p>
+<p class="muted">"Row" is the row number in your {{ "file" if source_file else "Excel file" }}{{ " that each row was read from" if source_file else "" }}.</p>
 
 <div class="actions">
   {% if changes.has_changes %}

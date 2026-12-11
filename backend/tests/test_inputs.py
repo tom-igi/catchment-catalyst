@@ -1,4 +1,4 @@
-"""Source files: reading one as it came, and working out its tables with the original Power BI dashboard's formulas."""
+"""Source files: reading one as it came, and filling its tables with its data, as it came."""
 
 import io
 from pathlib import Path
@@ -7,15 +7,12 @@ import pytest
 import sqlalchemy as sa
 from openpyxl import Workbook
 
-from catalyst.admin import examples
+from catalyst import rules
 from catalyst.db import load_schema
 from catalyst.db.sync import apply_changes
 from catalyst.importers import inputs
 from catalyst.importers.excel import UploadError
-from catalyst.importers.inputs import (
-    apha_livestock, ea_classification_facts, esme, habitat, read_sheet, read_sheets, waterbody_lookup,
-)
-from catalyst.importers.inputs.common import banded
+from catalyst.importers.inputs import read_sheet, read_sheets, waterbody_lookup
 
 SCHEMA = load_schema()
 APHA = inputs.INPUTS["apha_livestock"]
@@ -75,6 +72,8 @@ def database(engine):
         for catchment_id, name in [(ABBEY, "Abbey River"), (BADGWORTHY, "Badgworthy Water"), (BRAY, "Bray (Mole to Hole Water)")]:
             conn.execute(sa.text("INSERT INTO catchments (id, name, waterbody_type) VALUES (:id, :name, 'River')"),
                          {"id": catchment_id, "name": name})
+        for table, rows in rules.STARTING_ROWS.items():  # the rules, as the migration fills them
+            conn.execute(SCHEMA.metadata.tables[table].insert(), rows)
     return engine
 
 
@@ -129,31 +128,18 @@ def test_reads_excel_workbooks_and_csv_files_only():
 
 # --- APHA's livestock data ---------------------------------------------------------
 
-def test_apha_livestock_works_out_the_originals_figures(database):
+def test_apha_livestock_keeps_each_kinds_number_and_density(database):
     result = run(database, apha_file(ABBEY_ROW, BADGWORTHY_ROW, ("Somewhere Else",) + ABBEY_ROW[1:]))
+    assert list(result.tables) == ["livestock"]  # its ratings and the Livestock tile are worked out when publishing
     livestock = {(r.values["catchment_id"], r.values["livestock"]): r for r in result.tables["livestock"]}
     assert len(livestock) == 10  # five kinds in each of the two catchments
     beef = livestock[ABBEY, "Beef cattle"]
     assert beef.line == 2  # the row in the file it's from
     assert beef.values == {"catchment_id": ABBEY, "livestock": "Beef cattle", "number": 635, "number_note": None,
-                           "density": pytest.approx(37.370168369051974), "density_rating": "Medium"}
-    ratings = {kind: livestock[ABBEY, kind].values["density_rating"] for kind in ["Dairy cattle", "Pigs", "Sheep", "Poultry"]}
-    assert ratings == {"Dairy cattle": "Medium", "Pigs": "Low", "Sheep": "Low", "Poultry": "Low"}  # 73.3, 14.6, 57.3, 907.6
+                           "density": pytest.approx(37.370168369051974)}
     # Blank: 0, as the original showed.
     assert livestock[BADGWORTHY, "Poultry"].values == {"catchment_id": BADGWORTHY, "livestock": "Poultry", "number": 0,
-                                                       "number_note": None, "density": 0.0, "density_rating": "Low"}
-
-    pressure = {r.values["catchment_id"]: r.values for r in result.tables["livestock_pressure"]}
-    abbey = pressure[ABBEY]
-    beef, dairy, pigs, sheep, poultry = (livestock[ABBEY, kind].values["density"]
-                                         for kind in ["Beef cattle", "Dairy cattle", "Pigs", "Sheep", "Poultry"])
-    nitrogen = beef * 70 + dairy * 110 + pigs * 20 + sheep * 13 + poultry * 0.6  # the original's Power Query formulas
-    phosphate = beef * 13 + dairy * 23 + pigs * 5 + sheep * 3 + poultry * 0.3
-    assert (abbey["nitrogen_load"], abbey["phosphate_load"]) == (nitrogen, phosphate)  # to the last digit
-    assert abbey["nitrogen_and_phosphate_load"] == nitrogen + phosphate == pytest.approx(14945.35, abs=0.01)
-    assert abbey["pressure"] == "Medium"  # above 10,000
-    assert pressure[BADGWORTHY]["pressure"] == "Very Low"
-
+                                                       "number_note": None, "density": 0.0}
     assert result.rows_read == 3
     assert result.notes == [
         "1 row isn't for a catchment in the Catchments table, so it is left out: Somewhere Else.",
@@ -169,19 +155,6 @@ def test_apha_keeps_a_range_instead_of_a_number(database):
     assert (dairy["number"], dairy["number_note"], dairy["density"]) == (None, "Less than 5", pytest.approx(73.26907026688143))
 
 
-@pytest.mark.parametrize("density, rating", [(80, "Medium"), (80.01, "High"), (30, "Low"), (30.5, "Medium")])
-def test_density_ratings_are_above_their_bands(density, rating):
-    beef = apha_livestock.ANIMALS[0]
-    row = inputs.SourceRow(2, {beef.number: 1, beef.density: density}, catchment_id=ABBEY)
-    livestock = apha_livestock.work_out([row], [], [])["livestock"]
-    assert livestock[0].values["density_rating"] == rating
-
-
-@pytest.mark.parametrize("load, pressure", [(40000, "High"), (40000.5, "Very High"), (5000, "Very Low"), (5001, "Low")])
-def test_livestock_pressure_is_above_its_bands(load, pressure):
-    assert banded(load, apha_livestock.PRESSURE, apha_livestock.LOWEST_PRESSURE) == pressure
-
-
 def test_apha_problems_are_listed(database):
     bad = list(ABBEY_ROW)
     bad[APHA_HEADINGS.index("Pig Density Per SqKm")] = "lots"
@@ -194,46 +167,33 @@ def test_apha_problems_are_listed(database):
 
 # --- Waterbody Lookup -------------------------------------------------------------
 
-def test_waterbody_lookup_works_out_the_originals_figures(database):
+def test_waterbody_lookup_keeps_what_only_it_has(database):
     result = run(database, LOOKUP_FILE.read_bytes(), "Waterbody Lookup.xls", source=LOOKUP)
     assert list(result.tables) == ["waterbody_figures"]  # one table, a row per waterbody
     lookup = {r.values["catchment_id"]: r.values for r in result.tables["waterbody_figures"]}
-    assert {i: row["ranking"] for i, row in lookup.items()} == {ABBEY: 44, BADGWORTHY: 79, BRAY: 1}
+    assert lookup[ABBEY] == {
+        "catchment_id": ABBEY, "ecological_class_year": 2025, "ecological_class": "Moderate", "river_system": "Coastal",
+        "number_of_farms": 24, "public_sewerage_properties": 526, "private_sewerage_properties": 610,
+    }  # not its ranking, area, river length or rivers: they're worked out, or from the EA
     assert {i: row["number_of_farms"] for i, row in lookup.items()} == {ABBEY: 24, BADGWORTHY: 2, BRAY: None}  # Bray's is blank
-    abbey = lookup[ABBEY]
-    assert (abbey["public_sewerage_properties"], abbey["private_sewerage_properties"]) == (526, 610)
-    assert abbey["private_sewerage_per_ha"] == 610 / (16981213.366974927 / 10_000) == pytest.approx(0.3592, abs=1e-4)
-    assert abbey["private_sewerage_rating"] == "High"  # below 1, not below 0.3
-    assert lookup[BADGWORTHY]["private_sewerage_rating"] == "Very Low"  # 0.014
-    assert (abbey["ecological_class_year"], abbey["ecological_class"]) == (2025, "Moderate")
-    assert {k: abbey[k] for k in ("catchment_area_ha", "river_length_km", "river_system", "upstream_rivers", "downstream_rivers")} == {
-        "catchment_area_ha": pytest.approx(1698.12, abs=0.01), "river_length_km": pytest.approx(9.6045),
-        "river_system": "Coastal", "upstream_rivers": "None", "downstream_rivers": "Sea",
-    }
     # Matched by ID: the waterbody that isn't one of ours is left out.
     assert result.notes == ["1 row isn't for a catchment in the Catchments table, so it is left out: GB000000000000."]
 
 
 def test_waterbody_lookup_lists_text_in_its_figures_and_refuses_an_unknown_class():
     def row(line, **cells):
-        return inputs.common.SourceRow(line, {"Shape_Area": 1e6, **cells}, catchment_id=f"GB{line}")
+        return inputs.common.SourceRow(line, cells, catchment_id=f"GB{line}")
 
     problems, notes = [], []
     tables = waterbody_lookup.work_out([
-        row(2, **{"FARMS": "N/A", "Biosphere Ranking": "6 8", "ecological_class": " moderate "}),
+        row(2, **{"FARMS": "N/A", "ecological_class": " moderate "}),
         row(3, **{"ecological_class": "Moderat"}),
     ], problems, notes)
-    assert notes == ["Row 2, Biosphere Ranking: '6 8' isn't a number, so it's left empty.",
-                     "Row 2, FARMS: 'N/A' isn't a number, so it's left empty."]
+    assert notes == ["Row 2, FARMS: 'N/A' isn't a number, so it's left empty."]
     two, three = (r.values for r in tables["waterbody_figures"])
-    assert two["number_of_farms"] is None and two["ranking"] is None  # left empty
+    assert two["number_of_farms"] is None  # left empty
     assert (two["ecological_class_year"], two["ecological_class"]) == (2025, "Moderate")  # written as the EA does
     assert problems == ["Row 3, ecological_class: 'Moderat' isn't one of High, Good, Moderate, Poor or Bad."]
-
-
-@pytest.mark.parametrize("per_ha, rating", [(0.0, "Very Low"), (0.1, "Low"), (0.149, "Low"), (0.15, "Medium"), (0.99, "High"), (1.0, "Very High")])
-def test_private_sewerage_rating_is_below_its_bands(per_ha, rating):
-    assert waterbody_lookup.private_rating(per_ha) == rating
 
 
 # --- ESME ---------------------------------------------------------------------------
@@ -245,41 +205,22 @@ def esme_file(*rows: str) -> bytes:
     return ("\r\n".join([ESME_HEADINGS, *rows]) + "\r\n").encode("utf-8-sig")  # as ESME exports it
 
 
-def test_esme_works_out_five_risk_levels(database):
+def test_esme_keeps_five_indicators(database):
     data = esme_file(
         f"2715,River,North Devon,{ABBEY},Abbey River,Category,3,x,Category,One species,Category,2,Category,5,Category,Shaded",
-        f"2716,River,North Devon,{BADGWORTHY},Badgworthy Water,Category,1,x,Category,No,Category,3,Category,4,Category,No shade",
+        f"2716,River,North Devon,{BADGWORTHY},Badgworthy Water,Category,1,x,Category,No,Category,3,Category,4,Category,",
         "2717,River,Elsewhere,GB000000000000,Not ours,Category,5,x,Category,No,Category,5,Category,5,Category,Shaded",
     )
     result = run(database, data, "ESME_River_water_bodies_Phase_4_-8564305916099105313.csv", source=ESME)
-    rows = {r.values["catchment_id"]: r.values for r in result.tables["esme_risk_levels"]}
+    rows = {r.values["catchment_id"]: r.values for r in result.tables["esme_indicators"]}
     assert rows[ABBEY] == {
-        "catchment_id": ABBEY,
-        "habitat_quality": 3, "modification": "Medium",
-        "runoff_and_infiltration": 2, "runoff": "High",
-        "abstraction_sustainability": 5, "running_dry": "Very Low",
-        "invasive_species_found": "One species", "invasive_species": "High",
-        "river_shade": "Shaded", "overheating": "Low",  # the original's formula says "shaded": the case doesn't matter
-    }
-    assert [rows[BADGWORTHY][k] for k in ["modification", "runoff", "running_dry", "invasive_species", "overheating"]] == \
-        ["Very High", "Medium", "Low", "Low", "High"]
+        "catchment_id": ABBEY, "habitat_quality": 3, "runoff_and_infiltration": 2, "abstraction_sustainability": 5,
+        "invasive_species_found": "One species", "river_shade": "Shaded",
+    }  # the tiles' levels are worked out when publishing, from Rating Values
+    assert rows[BADGWORTHY]["river_shade"] is None  # blank
     assert result.notes == [
         "1 row isn't for a catchment in the Catchments table, so it is left out: GB000000000000.",
         "The file has no row for 1 catchment in the Catchments table: Bray (Mole to Hole Water).",
-    ]
-
-
-def test_esme_values_the_original_doesnt_know_leave_the_tile_empty(database):
-    data = esme_file(f"1,River,North Devon,{ABBEY},Abbey River,Category,6,x,Category,Species present,Category,2,Category,5,Category,")
-    result = run(database, data, "esme.csv", source=ESME)
-    (row,) = [r.values for r in result.tables["esme_risk_levels"]]
-    assert (row["habitat_quality"], row["modification"]) == (6, None)
-    assert (row["invasive_species_found"], row["invasive_species"]) == ("Species present", None)
-    assert (row["river_shade"], row["overheating"]) == (None, None)  # blank: no note, as there's nothing to know
-    assert result.notes[1:] == [  # after the one about the catchments with no row
-        "aa_r1 (R1 River Habitat Quality Index) has 6, which the original's formula doesn't know, so the Modification tile is left empty there.",
-        "iv_r17 (R17 Invasive non-native species) has Species present, which the original's formula doesn't know, so the "
-        "Invasive Species tile is left empty there.",
     ]
     bad = esme_file(f"1,River,North Devon,{ABBEY},Abbey River,Category,high,x,Category,No,Category,2,Category,5,Category,Shaded")
     assert "Row 2, aa_r1: 'high' isn't a score from 1 to 5." in problems_with(lambda: run(database, bad, "esme.csv", source=ESME))
@@ -292,51 +233,22 @@ def habitat_file(*rows: tuple) -> bytes:
     return ("\r\n".join(lines) + "\r\n").encode("utf-8-sig")
 
 
-def test_habitat_works_out_each_share_and_coverage(database):
+def test_habitat_keeps_each_area_as_it_came(database):
     data = habitat_file(
         ("Abbey River", "Farmland", 1, "10824429.229850200936198"),  # Abbey River's rows in the real file
-        ("Abbey River", "Not Farmed", 1, "1290257.577390282182023"),
         ("Abbey River", "Urban", 1, "682494.707142735947855"),
-        ("Abbey River", "Wetland", 1, "2265831.573840452823788"),
-        ("Abbey River", "Woodland", 1, "1918200.0"),
-        ("Badgworthy Water", "Woodland", 1, "1000000"), ("Badgworthy Water", "Woodland", 2, "1000000"),  # twice: added up
-        ("Badgworthy Water", "Bog", 1, "2000000"),
+        ("Badgworthy Water", "Bog", 1, ""),
     )
     result = run(database, data, "Nat Eng Simplified Habitat.csv", source=HABITAT)
-    rows = {(r.values["catchment_id"], r.values["habitat"]): r.values for r in result.tables["habitat_land_use"]}
-    total = (10824429.229850200936198 + 1290257.577390282182023 + 682494.707142735947855 + 2265831.573840452823788 + 1918200.0) / 10_000
-    farmland = rows[ABBEY, "Farmland"]
-    assert farmland["area_ha"] == pytest.approx(1082.4429)
-    assert farmland["percent_of_catchment"] == pytest.approx(100 * 1082.4429 / total)  # of the habitat areas: 63.7%
-    assert farmland["relative_coverage"] == "High"  # 60% or more
-    assert sum(r["percent_of_catchment"] for (c, _), r in rows.items() if c == ABBEY) == pytest.approx(100)
-    assert rows[ABBEY, "Wetland"]["relative_coverage"] == "Medium"  # 13.3%: 5% or more, under 20%
-    assert rows[BADGWORTHY, "Woodland"]["area_ha"] == 200  # added up
-    assert (rows[BADGWORTHY, "Bog"]["percent_of_catchment"], rows[BADGWORTHY, "Bog"]["relative_coverage"]) == (50.0, None)
-    assert "Bog isn't a habitat the original's formula gives a relative coverage for, so it's left empty." in result.notes
+    rows = {(r.values["catchment_id"], r.values["habitat"]): r.values["area_m2"] for r in result.tables["habitat_land_use"]}
+    assert rows == {(ABBEY, "Farmland"): 10824429.229850200936198, (ABBEY, "Urban"): 682494.707142735947855,
+                    (BADGWORTHY, "Bog"): 0.0}  # in m²; the shares and coverage are worked out when publishing
 
 
-def test_habitats_share_says_its_example_in_words(database):
-    """For the admin page's Transformation panel: a share needs all the waterbody's habitats to show it."""
-    data = habitat_file(("Abbey River", "Farmland", 1, "6000000"), ("Abbey River", "Urban", 1, "4000000"),
-                        ("Badgworthy Water", "Woodland", 1, "1000000"))
-    result = run(database, data, "Nat Eng Simplified Habitat.csv", source=HABITAT)
-    with database.connect() as conn:
-        made = examples.for_input(conn, SCHEMA, HABITAT, result)["habitat_land_use"]
-    assert made["waterbody"] == "Abbey River"  # the most rows in the file
-    steps = examples.shown(made, HABITAT.table_steps("habitat_land_use"))["steps"]
-    assert steps[3] == "Farmland: 600 ha ÷ 1,000 ha (all 2: 600 + 400) × 100 = 60%"  # (steps[0] matches it to a catchment)
-    assert steps[2] == {"in": [["SUM_SHAPE_Area", "6000000", False]], "out": [["area_ha", 600.0]]}  # as in the file: text
-    # Its rows, highlighted, and one of the next waterbody's, as it has only two.
-    assert ([row[1] for row in made["out"]["rows"]], made["out"]["example"]) == (["Farmland", "Urban", "Woodland"], [0, 1])
-
-
-@pytest.mark.parametrize("name, share, level", [
-    ("Farmland", 0.60, "High"), ("Farmland", 0.5999, "Medium"), ("Farmland", 0.39, "Low"),
-    ("not farmed", 0.08, "Medium"), ("Urban", 0.06, "High"), ("Urban", 0.029, "Low"), ("Woodland", 0.1, "Medium"),
-])
-def test_relative_coverage_is_at_or_above_its_bands(name, share, level):
-    assert habitat.coverage(name, share) == level
+def test_a_habitat_can_only_appear_once_for_a_waterbody(database):
+    data = habitat_file(("Badgworthy Water", "Woodland", 1, "1000000"), ("Badgworthy Water", "woodland", 2, "1000000"))
+    assert "Rows 2 and 3 are both for woodland in Badgworthy Water. Each habitat can only appear once for a waterbody." in \
+        problems_with(lambda: run(database, data, "Nat Eng Simplified Habitat.csv", source=HABITAT))
 
 
 # --- SAGIS phosphate (two sheets) -------------------------------------------------
@@ -409,13 +321,13 @@ def test_water_company_plans_keep_a_row_per_overflow(database):
     with database.begin() as conn:
         conn.execute(sa.text("UPDATE catchments SET management_catchment = 'North Devon'"))
     result = run(database, data, "National Plan Data - updated.xlsx", source=PLANS)
-    rows = {r.values["site_name"]: r.values for r in result.tables["sewerage_improvements"]}
-    assert rows["OKEHAMPTON STW (SWW0562)"] == {"catchment_id": ABBEY, "site_name": "OKEHAMPTON STW (SWW0562)",
-                                                "improvements": "Increased pass forward flow", "completion_year": 2035,
-                                                "predicted_spills_per_year": 6}
-    assert rows["OKEHAMPTON STW (SWW0563)"]["predicted_spills_per_year"] == 10  # its own row, not added to the other
-    assert rows["HIGH BICKINGTON STW"]["completion_year"] == 2030  # one overflow: no ID; the year under its own heading
-    assert set(rows) == {"OKEHAMPTON STW (SWW0562)", "OKEHAMPTON STW (SWW0563)", "HIGH BICKINGTON STW"}
+    rows = {r.values["unique_id"]: r.values for r in result.tables["sewerage_improvements"]}
+    assert rows["SWW0562"] == {"catchment_id": ABBEY, "unique_id": "SWW0562", "site_name": "OKEHAMPTON STW",
+                               "improvements": "Increased pass forward flow", "completion_year": 2035,
+                               "predicted_spills_per_year": 6}  # named with its ID on the dashboard (test_publish.py)
+    assert rows["SWW0563"]["predicted_spills_per_year"] == 10  # its own row, not added to the other
+    assert rows["SWW0001"]["completion_year"] == 2030  # the year under its own heading
+    assert set(rows) == {"SWW0562", "SWW0563", "SWW0001"}
     assert result.notes[:2] == [
         "2 rows aren't for a catchment in the Catchments table, so they are left out: "
         "Not part of a river WB catchment, Tove (US Greens Norton).",
@@ -424,120 +336,72 @@ def test_water_company_plans_keep_a_row_per_overflow(database):
     ]
 
 
+def test_each_overflow_needs_its_own_id(database):
+    data = workbook(("Water Company Asset Plans", [
+        PLAN_HEADINGS,
+        ("SWW0562", "South West Water", "OKEHAMPTON STW", "North Devon", "Abbey River", 2035, "Y", "Storage", 6),
+        ("SWW0562", "South West Water", "OKEHAMPTON STW", "North Devon", "Abbey River", 2035, "Y", "Storage", 6),
+        (None, "South West Water", "OKEHAMPTON STW", "North Devon", "Abbey River", 2035, "Y", "Storage", 6),
+    ]))
+    problems = problems_with(lambda: run(database, data, "National Plan Data - updated.xlsx", source=PLANS))
+    assert "Rows 2 and 3 are both SWW0562." in problems and "Row 4: has no Unique ID." in problems
+
+
 # --- The EA's classification facts --------------------------------------------------
 
-FACT_HEADINGS = ("WATERBODY_ID", "WATERBODY_NAME", "CAL_YEAR", "CLASS_ITEM_NAME", "SET_TYPE_NAME", "FACT_NAME", "FACT_CODE", "FACTVALUE")
+FACT_HEADINGS = ("WATERBODY_ID", "WATERBODY_NAME", "CAL_YEAR", "CLASS_ITEM_NAME", "SET_TYPE_NAME", "FACT_NAME", "FACT_CODE",
+                 "FACTVALUE", "SITE_ID", "FACT_SET_UID")
 
 
-def fact(wbid, year, item, fact_name, value, code=None, set_type="Site"):
-    return (wbid, "", year, item, set_type, fact_name, code, value)
+def fact(wbid, year, item, fact_name, value, code="CODE", set_type="Site", site=1, fact_set=1):
+    return (wbid, "", year, item, set_type, fact_name, code, value, site, fact_set)
 
 
-def test_classification_facts_work_out_the_values_and_thresholds(database):
-    data = workbook(("WFD Class Boundaries Ref", [("x",)]), ("Classification Data", [
-        FACT_HEADINGS,
-        fact(ABBEY, 2025, "Fish", "EQR", "0.5054"), fact(ABBEY, 2025, "FISH", "eqr", "0.4556"),  # the case doesn't matter
+def facts_file(*rows) -> bytes:
+    return workbook(("WFD Class Boundaries Ref", [("x",)]), ("Classification Data", [FACT_HEADINGS, *rows]))
+
+
+def test_classification_facts_keep_those_a_measure_uses(database):
+    data = facts_file(
+        fact(ABBEY, 2025, "Fish", "EQR", "0.5054", site=101), fact(ABBEY, 2025, "FISH", "eqr", "0.4556", site=102),
         fact(ABBEY, 2016, "Fish", "EQR", "n/a"),  # not a number: left out
-        fact(ABBEY, 2013, "Fish", "EQR", "0.9"),  # not a year the page shows
         fact(ABBEY, 2022, "Invertebrates", "NTAXA EQR", "0.7", code="NTAXA_EQR"),
-        fact(ABBEY, 2022, "Invertebrates", "NTAXA EQR", "0.9", code="NTAXA_EQR"),
-        fact(ABBEY, 2022, "Invertebrates", "NTAXA EQR", "0.1", code="NTAXA_EQR", set_type="Water body"),  # not a site's
-        fact(ABBEY, 2019, "Phosphate", "Phosphate", "0.0465"),
-        *[fact(ABBEY, 2022, "Phosphate", "Phosphate", v) for v in ("0.05", "0.06", "0.07", "0.08")],
-        fact(ABBEY, 2019, "Phosphate", "Good/Moderate Boundary - mg/l", "0.04"),  # an earlier year's boundary
-        fact(ABBEY, 2022, "Phosphate", "Good/Moderate Boundary - mg/l", "0.047"),
-        fact(ABBEY, 2022, "Phosphate", "Good/Moderate Boundary - mg/l", "0.048"),  # two in a year: the largest
-        fact(ABBEY, 2022, "Phosphate", "High/Good Boundary - mg/l", "0.03"),
-        fact(ABBEY, 2022, "Phosphate", "Moderate/Poor Boundary - mg/l", "0.1"),
-        fact(ABBEY, 2022, "Phosphate", "Poor/Bad Boundary - mg/l", "0.5"),
-        fact(BADGWORTHY, 2022, "Fish", "EQR", "0.1"),
-    ]))
+        fact(ABBEY, 2022, "Invertebrates", "NTAXA EQR", "0.1", code="NTAXA_EQR", set_type="Water body", fact_set=2),
+        fact(ABBEY, 2022, "Phosphate", "Phosphate", "0.05", site=7.0),  # a site ID read as a number
+        fact(ABBEY, 2022, "Phosphate", "Good/Moderate Boundary - mg/l", "0.047", code="GM", site=7.0),  # for its thresholds
+        fact(ABBEY, 2022, "Phosphate", "Arsenic", "0.3"),  # no measure uses it
+        fact(ABBEY, 2022, "Phosphate", "Phosphate", "0.05", site=7.0),  # twice in the file: both kept
+    )
     result = run(database, data, "North Devon WB Classification Facts Data.xlsx", source=FACTS)
-    scores = {(r.values["catchment_id"], r.values["measure"], r.values["year"]): (r.values["value"], r.values["status"])
-              for r in result.tables["ea_scores"]}
-    assert scores == {
-        (ABBEY, "Fish (EQR)", 2025): (0.481, "Good"),  # the average, 0.4805, rounded with halves up
-        (ABBEY, "Inverts NTAXA (EQR)", 2022): (0.8, "Good"),  # not above High's 0.8
-        (ABBEY, "Phosphate (mg/l)", 2019): (0.047, "Good"),  # below Good's 0.048
-        (ABBEY, "Phosphate (mg/l)", 2022): (0.065, "Moderate"),  # the median
-        (BADGWORTHY, "Fish (EQR)", 2022): (0.1, "Poor"),
+    kept = {(r.values["class_item"], r.values["year"], r.values["site_id"], r.values["fact_set"], r.values["fact_code"],
+             r.values["copy"]): (r.values["fact_name"], r.values["set_type"], r.values["value"]) for r in result.tables["ea_facts"]}
+    assert kept == {
+        ("Fish", 2025, "101", 1, "CODE", 1): ("EQR", "Site", 0.5054),
+        ("FISH", 2025, "102", 1, "CODE", 1): ("eqr", "Site", 0.4556),  # the case doesn't matter
+        ("Invertebrates", 2022, "1", 1, "NTAXA_EQR", 1): ("NTAXA EQR", "Site", 0.7),  # (not the waterbody's: no measure uses it)
+        ("Phosphate", 2022, "7", 1, "CODE", 1): ("Phosphate", "Site", 0.05),
+        ("Phosphate", 2022, "7", 1, "GM", 1): ("Good/Moderate Boundary - mg/l", "Site", 0.047),
+        ("Phosphate", 2022, "7", 1, "CODE", 2): ("Phosphate", "Site", 0.05),
     }
-    thresholds = {(r.values["catchment_id"], r.values["measure"]): tuple(r.values[k] for k in ("high", "good", "moderate", "poor"))
-                  for r in result.tables["ea_thresholds"]}
-    assert thresholds[ABBEY, "Phosphate (mg/l)"] == (0.03, 0.048, 0.1, 0.5)  # the latest year's
-    assert thresholds[BADGWORTHY, "Fish (EQR)"] == (0.7, 0.4, 0.2, 0.03)  # fixed
-    assert thresholds[BADGWORTHY, "Inverts ASPT (EQR)"] == (0.97, 0.86, 0.72, 0.59)  # for every waterbody in the file
-    assert (BADGWORTHY, "Phosphate (mg/l)") not in thresholds  # it has no boundaries
+    assert result.notes[1:] == [  # after the one about the catchments with no rows
+        "1 of the facts a measure uses aren't numbers (e.g. blank), so they're left out, as they were on the original.",
+        "1 of the facts are in the file twice (differing only in their explanation). Both are kept, as both counted on "
+        "the original.",
+    ]
 
 
-def test_classification_facts_say_their_examples_in_words(database):
-    """For the admin page's Transformation panel: an average or median of the year's facts, with the facts."""
-    data = workbook(("Classification Data", [
-        FACT_HEADINGS,
-        fact(ABBEY, 2025, "Fish", "EQR", "0.5054"), fact(ABBEY, 2025, "Fish", "EQR", "0.4556"),
-        fact(ABBEY, 2019, "Phosphate", "Phosphate", "0.0465"),  # one fact in 2019, but four in 2022: that's shown
-        *[fact(ABBEY, 2022, "Phosphate", "Phosphate", v) for v in ("0.05", "0.06", "0.07", "0.08")],
-        fact(ABBEY, 2019, "Phosphate", "Good/Moderate Boundary - mg/l", "0.04"),
-        *[fact(ABBEY, 2022, "Phosphate", f"{b} Boundary - mg/l", v)
-          for b, v in [("High/Good", "0.03"), ("Good/Moderate", "0.048"), ("Moderate/Poor", "0.1"), ("Poor/Bad", "0.5")]],
-        fact(BADGWORTHY, 2022, "Fish", "EQR", "0.1"),
-    ]))
-    result = run(database, data, "North Devon WB Classification Facts Data.xlsx", source=FACTS)
-    with database.connect() as conn:
-        made = examples.for_input(conn, SCHEMA, FACTS, result)
-    assert made["ea_scores"]["waterbody"] == made["ea_thresholds"]["waterbody"] == "Abbey River"  # the same in each
-    steps = FACTS.table_steps("ea_scores")
-    said = dict(zip((step.text.split(":")[0] for step in steps), examples.shown(made["ea_scores"], steps)["steps"]))
-    assert said["Fish (EQR)"] == "In 2025, the average of 0.5054 and 0.4556 is 0.4805, which rounds to 0.481"
-    assert said["Phosphate (mg/l)"] == "In 2022, the median of 0.05, 0.06, 0.07 and 0.08 is 0.065"
-    assert said["Ammonia (mg/l)"] is None  # Abbey River has no ammonia facts
-    assert said["From the value (before rounding) and its thresholds"] == \
-        "Fish (EQR) in 2025: 0.481, with High at 0.7, Good 0.4, Moderate 0.2 and Poor 0.03, is Good"
-    steps = FACTS.table_steps("ea_thresholds")
-    boundaries = examples.shown(made["ea_thresholds"], steps)["steps"][-1]
-    assert boundaries == ("Phosphate (mg/l): its boundaries in 2022, the latest year with them: High/Good 0.03, "
-                          "Good/Moderate 0.048, Moderate/Poor 0.1, Poor/Bad 0.5")
-
-
-def test_classification_facts_list_a_year_that_isnt_one(database):
-    data = workbook(("Classification Data", [
-        FACT_HEADINGS, fact(ABBEY, "2022", "Fish", "EQR", "0.5"), fact(ABBEY, "twenty", "Fish", "EQR", "0.5"),
-    ]))
-    assert "Row 3, CAL_YEAR: 'twenty' isn't a year." in problems_with(
+def test_classification_facts_need_the_ea_measures(database):
+    with database.begin() as conn:
+        conn.execute(sa.text("DELETE FROM ea_measures"))
+    data = facts_file(fact(ABBEY, 2025, "Fish", "EQR", "0.5"))
+    assert "EA Measures is empty" in problems_with(
         lambda: run(database, data, "North Devon WB Classification Facts Data.xlsx", source=FACTS))
 
 
-@pytest.mark.parametrize("rule, value, status", [
-    ("at_or_above", 0.4, "Good"), ("at_or_above", 0.0299, "Bad"),  # higher is better: Fish
-    ("above", 0.4, "Moderate"), ("above", 0.03, "Bad"),
-    ("below", 0.03, "Good"), ("below", 0.5, "Bad"),  # lower is better: phosphate
-])
-def test_a_values_status_follows_the_originals_colours(rule, value, status):
-    limits = {"high": 0.7, "good": 0.4, "moderate": 0.2, "poor": 0.03}
-    if rule == "below":
-        limits = {"high": 0.02, "good": 0.04, "moderate": 0.1, "poor": 0.5}
-    assert ea_classification_facts.RULES[rule](value, limits) == status
-
-
-def test_macrophytes_and_phytobenthos_can_be_bad():
-    # The original's colour rule never showed them Bad (POWERBI-BUG-REPORT.md P11, BUG-REPORT.md C8).
-    measures = {m.name: m for m in ea_classification_facts.MEASURES}
-    for name in ("Macrophytes Sub Element (EQR)", "Phytobenthos Sub Element (EQR)"):
-        measure = measures[name]
-        limits = dict(zip(ea_classification_facts.LEVELS, measure.fixed))
-        rule = ea_classification_facts.RULES[measure.rule]
-        assert (rule(0.15, limits), rule(0.2, limits), rule(0.21, limits), rule(0.41, limits)) == ("Bad", "Bad", "Poor", "Moderate")
-
-
-@pytest.mark.parametrize("value, status", [(0.01, "High"), (0.04, "Moderate"), (0.3, "Poor"), (0.5, "Bad")])
-def test_lower_is_better_for_ammonia_phosphate_temperature_and_ph_upper(value, status):
-    limits = {"high": 0.02, "good": 0.04, "moderate": 0.1, "poor": 0.5}
-    assert ea_classification_facts.RULES["below"](value, limits) == status
-
-
-@pytest.mark.parametrize("value, decimals, shown", [(0.4805, 3, 0.481), (0.0465, 3, 0.047), (89.685, 2, 89.69), (0.4804, 3, 0.48)])
-def test_values_are_rounded_with_halves_up(value, decimals, shown):
-    assert ea_classification_facts.rounded(value, decimals) == shown
+def test_classification_facts_list_a_year_that_isnt_one(database):
+    data = facts_file(fact(ABBEY, "2022", "Fish", "EQR", "0.5"), fact(ABBEY, "twenty", "Fish", "EQR", "0.5"))
+    assert "Row 3: CAL_YEAR 'twenty' isn't a year." in problems_with(
+        lambda: run(database, data, "North Devon WB Classification Facts Data.xlsx", source=FACTS))
 
 
 def test_inputs_and_schema_yaml_agree():
