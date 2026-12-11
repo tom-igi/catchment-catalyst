@@ -1,0 +1,120 @@
+{
+ "about": "What the old Python (catalyst.importers.inputs, taken out 3 December 2026) worked out from the test files in tests/workbook_first.py. The tests fill the database with it, and check Excel works out the same.",
+ "rows_read": {"waterbody_lookup": 4, "apha_livestock": 3, "esme": 4, "habitat": 8, "sagis_phosphate": 6, "water_company_plans": 7, "ea_classification_facts": 34},
+ "tables": {
+  "waterbody_figures": {
+   "columns": ["catchment_id", "ranking", "ecological_class_year", "ecological_class", "catchment_area_ha", "river_length_km", "river_system", "upstream_rivers", "downstream_rivers", "number_of_farms", "public_sewerage_properties", "private_sewerage_properties", "private_sewerage_per_ha", "private_sewerage_rating"],
+   "rows": [
+    ["GB108050014050", 44, 2025, "Moderate", 1698.1213366974928, 9.6045, "Coastal", "None", "Sea", 24, 526, 610, 0.35922050257393756, "High"],
+    ["GB108051020570", 79, 2025, "Poor", 2546.762683839779, 9.3932, "Lyn", "None", "Lower East Lyn River", 2, 0, 36, 0.014135592699089828, "Very Low"],
+    ["GB108050014470", 1, 2025, "Good", 4212.465, 0.001, "Taw", "None", "None", null, 100, 5, 0.0011869534821060828, "Very Low"]
+   ]
+  },
+  "livestock": {
+   "columns": ["catchment_id", "livestock", "number", "number_note", "density", "density_rating"],
+   "rows": [
+    ["GB108050014050", "Beef cattle", 635, null, 37.37016836905197, "Medium"],
+    ["GB108050014050", "Dairy cattle", 1245, null, 73.26907026688143, "Medium"],
+    ["GB108050014050", "Pigs", 248, null, 14.59496339452738, "Low"],
+    ["GB108050014050", "Sheep", 974, null, 57.32054171882933, "Low"],
+    ["GB108050014050", "Poultry", 15422, null, 907.5948607677473, "Low"],
+    ["GB108051020570", "Beef cattle", 25, null, 0.9809751868470138, "Low"],
+    ["GB108051020570", "Dairy cattle", 0, null, 0.0, "Low"],
+    ["GB108051020570", "Pigs", 0, null, 0.0, "Low"],
+    ["GB108051020570", "Sheep", 26, null, 1.020214194320894, "Low"],
+    ["GB108051020570", "Poultry", 0, null, 0.0, "Low"]
+   ]
+  },
+  "livestock_pressure": {
+   "columns": ["catchment_id", "nitrogen_load", "phosphate_load", "nitrogen_and_phosphate_load", "pressure"],
+   "rows": [
+    ["GB108050014050", 12257.132741886571, 2688.2157052953976, 14945.348447181968, "Medium"],
+    ["GB108051020570", 81.9310476054626, 15.813320011973861, 97.74436761743645, "Very Low"]
+   ]
+  },
+  "esme_risk_levels": {
+   "columns": ["catchment_id", "habitat_quality", "modification", "runoff_and_infiltration", "runoff", "abstraction_sustainability", "running_dry", "invasive_species_found", "invasive_species", "river_shade", "overheating"],
+   "rows": [
+    ["GB108050014050", 3, "Medium", 2, "High", 5, "Very Low", "One species", "High", "Shaded", "Low"],
+    ["GB108051020570", 1, "Very High", 3, "Medium", 4, "Low", "No", "Low", "No shade", "High"],
+    ["GB108050014470", 6, null, null, null, 1, "Very High", "Species present", null, "shaded", "Low"]
+   ]
+  },
+  "habitat_land_use": {
+   "columns": ["catchment_id", "habitat", "area_ha", "percent_of_catchment", "relative_coverage"],
+   "rows": [
+    ["GB108050014050", "Farmland", 1082.44292298502, 63.743555869222625, "High"],
+    ["GB108050014050", "Not Farmed", 129.02575773902822, 7.598147137703952, "Low"],
+    ["GB108050014050", "Urban", 68.2494707142736, 4.019116257440189, "Medium"],
+    ["GB108050014050", "Wetland", 226.58315738404528, 13.343166503324843, "Medium"],
+    ["GB108050014050", "Woodland", 191.82002787522543, 11.296014232308384, "Medium"],
+    ["GB108051020570", "Woodland", 500.0, 20.0, "High"],
+    ["GB108051020570", "Moorland", 2000.0, 80.0, null]
+   ]
+  },
+  "phosphate_sources": {
+   "columns": ["catchment_id", "source", "year", "percent"],
+   "rows": [
+    ["GB108050014050", "STW (SWW)", 2025, 35.877],
+    ["GB108050014050", "STW (SWW)", 2030, 30.5],
+    ["GB108050014050", "Livestock", 2025, 44.194],
+    ["GB108050014050", "Livestock", 2030, 44.194],
+    ["GB108051020570", "Arable", 2025, 0.0]
+   ]
+  },
+  "phosphate_point_diffuse": {
+   "columns": ["catchment_id", "source", "year", "percent"],
+   "rows": [
+    ["GB108050014050", "Diffuse", 2025, 64.008],
+    ["GB108050014050", "Diffuse", 2030, 64.008],
+    ["GB108050014050", "Continuous", 2025, 35.992],
+    ["GB108050014050", "Continuous", 2030, 35.992]
+   ]
+  },
+  "sewerage_improvements": {
+   "columns": ["catchment_id", "site_name", "improvements", "completion_year", "predicted_spills_per_year"],
+   "rows": [
+    ["GB108050014050", "OKEHAMPTON STW (SWW0562)", "Increased pass forward flow", 2035, 6],
+    ["GB108050014050", "OKEHAMPTON STW (SWW0563)", "Storage", 2035, 10],
+    ["GB108050014050", "HIGH BICKINGTON STW", "Storage", 2030, null],
+    ["GB108050014470", "BRAY STW", null, 2030, null]
+   ]
+  },
+  "ea_scores": {
+   "columns": ["catchment_id", "measure", "year", "status", "value"],
+   "rows": [
+    ["GB108050014050", "Ammonia (mg/l)", 2025, null, 0.02],
+    ["GB108050014050", "Dissolved Oxygen (%)", 2025, null, 89.69],
+    ["GB108050014050", "Fish (EQR)", 2025, "Good", 0.481],
+    ["GB108050014050", "Inverts ASPT (EQR)", 2019, "High", 1.027],
+    ["GB108050014050", "Inverts NTAXA (EQR)", 2022, "Good", 0.8],
+    ["GB108050014050", "Macrophytes Sub Element (EQR)", 2025, "Bad", 0.15],
+    ["GB108050014050", "Phosphate (mg/l)", 2019, "Good", 0.047],
+    ["GB108050014050", "Phosphate (mg/l)", 2022, "Moderate", 0.065],
+    ["GB108050014050", "Phosphate (mg/l)", 2025, "Moderate", 0.05],
+    ["GB108050014050", "Phytobenthos Sub Element (EQR)", 2025, "Good", 0.61],
+    ["GB108050014050", "Temperature (C)", 2025, null, 14.5],
+    ["GB108050014050", "pH Lower", 2025, null, 7.1],
+    ["GB108050014050", "pH Upper", 2025, null, 7.9],
+    ["GB108051020570", "Fish (EQR)", 2022, "Poor", 0.1]
+   ]
+  },
+  "ea_thresholds": {
+   "columns": ["catchment_id", "measure", "poor", "moderate", "good", "high"],
+   "rows": [
+    ["GB108050014050", "Fish (EQR)", 0.03, 0.2, 0.4, 0.7],
+    ["GB108050014050", "Inverts NTAXA (EQR)", 0.47, 0.56, 0.68, 0.8],
+    ["GB108050014050", "Inverts ASPT (EQR)", 0.59, 0.72, 0.86, 0.97],
+    ["GB108050014050", "Macrophytes Sub Element (EQR)", 0.2, 0.4, 0.6, 0.8],
+    ["GB108050014050", "Phytobenthos Sub Element (EQR)", 0.2, 0.4, 0.6, 0.8],
+    ["GB108050014050", "Ammonia (mg/l)", null, null, null, 0.3],
+    ["GB108050014050", "Phosphate (mg/l)", 0.5, 0.1, 0.048, 0.03],
+    ["GB108051020570", "Fish (EQR)", 0.03, 0.2, 0.4, 0.7],
+    ["GB108051020570", "Inverts NTAXA (EQR)", 0.47, 0.56, 0.68, 0.8],
+    ["GB108051020570", "Inverts ASPT (EQR)", 0.59, 0.72, 0.86, 0.97],
+    ["GB108051020570", "Macrophytes Sub Element (EQR)", 0.2, 0.4, 0.6, 0.8],
+    ["GB108051020570", "Phytobenthos Sub Element (EQR)", 0.2, 0.4, 0.6, 0.8]
+   ]
+  }
+ }
+}

@@ -53,28 +53,24 @@
 #                  Every column in a table needs as many (null for an empty
 #                  cell); a single value is one row. Not stored in the database.
 #
-#  Table options:  title, description, filled_by, input, columns, indexes, renamed_from
+#  Table options:  title, description, filled_by, workbook, columns, indexes, renamed_from
 #    title         Friendly name, e.g. EA Scores. Shown on the admin page.
 #    filled_by     How the table gets its data:
-#                    api    an importer downloads it from an outside service
-#                           (code in backend/catalyst/importers/api/)
-#                    excel  uploaded as an Excel file in the admin page, in
-#                           the table's own layout (1 to 1). The table then
-#                           appears there automatically, with no code to
-#                           write. Each upload replaces the table's rows, so
-#                           the table needs a primary key, and its columns
-#                           can only be text, varchar(N), integer, bigint,
-#                           smallint, double, boolean or date.
-#                    input  worked out from a source file (one of the files
-#                           the original Power BI dashboard read), uploaded
-#                           in the admin page as it comes, with the original's
-#                           formulas. Say which with `input` (below). Same
-#                           rules as excel.
+#                    api       an importer downloads it from an outside
+#                              service (code in backend/catalyst/importers/api/)
+#                    workbook  one of the workbooks uploaded in the admin page
+#                              (backend/catalyst/importers/workbook/): worked
+#                              out by its formulas from a file we're sent, or
+#                              typed in. Say which workbook with `workbook`
+#                              (below). Each upload replaces the table's rows,
+#                              so the table needs a primary key, and its
+#                              columns can only be text, varchar(N), integer,
+#                              bigint, smallint, double, boolean or date.
 #                  Leave it out for tables filled some other way (e.g. the
 #                  admin page's own records).
-#    input         For `filled_by: input`: the source file's code, in
-#                  backend/catalyst/importers/inputs/, e.g. apha_livestock.
-#                  One source file can fill several tables.
+#    workbook      For `filled_by: workbook`: catchment_data (the Catchment
+#                  data workbook) or ea_facts (EA classification facts). Its
+#                  sheet for the table is in importers/workbook/layout.py.
 #    indexes       Indexes over several columns, for example:
 #                    indexes:
 #                      - columns: [location_id, year]
@@ -248,7 +244,8 @@ tables:
       greyed out until it has a row here. Text can have paragraphs, bullets,
       bold, links, headings and sections, written as described under Location
       Text.
-    filled_by: excel
+    filled_by: workbook
+    workbook: catchment_data
     columns:
       table_name:
         type: text
@@ -272,11 +269,11 @@ tables:
   uploads:
     title: Uploads
     description: >-
-      One row for each file uploaded in the admin page: which table or source
-      file it was for, who uploaded it and when, what it changed, and the file
-      itself, so an earlier version can be downloaded from the admin page and
-      uploaded again (e.g. after a formula changes). Being in the database,
-      the files are in its backups too.
+      One row for each file uploaded in the admin page: which workbook it was
+      (or, before 3 December 2026, which table or source file), who uploaded it
+      and when, what it changed, and the file itself, so an earlier version
+      can be put back from the admin page. Being in the database, the files
+      are in its backups too.
     columns:
       id:
         type: integer
@@ -287,18 +284,19 @@ tables:
       uploaded_to:
         renamed_from: table_name
         type: text
-        example: [apha_livestock, habitat, sagis_phosphate, ea_classification_facts]
+        example: [apha_livestock, waterbody_lookup, catchment_data, catchment_data]
         required: true
         description: >-
-          The table the file was uploaded to, or for a source file, its code
-          (e.g. apha_livestock), as it can fill several tables
+          The workbook it was: catchment_data or ea_facts. Before 3 December
+          2026, the table the file was uploaded to on its own, or a source
+          file's name (e.g. apha_livestock)
       file_name:
         type: text
         example:
           - APHA Livestock Data Feb 2026.xlsx
-          - Nat Eng Simplified Habitat.csv
-          - SAGIS Phosphate source.xlsx
-          - North Devon WB Classification Facts Data.xlsx
+          - Waterbody Lookup.xls
+          - Catchment data - first.xlsx
+          - Catchment data.xlsx
         required: true
         description: Name of the file that was uploaded
       file:
@@ -312,7 +310,7 @@ tables:
         description: Who uploaded it (their admin login name)
       uploaded_at:
         type: timestamptz
-        example: ["2026-11-18 13:50", "2026-11-18 15:09", "2026-11-18 15:25", "2026-11-18 15:53"]
+        example: ["2026-11-18 13:50", "2026-11-20 11:20", "2026-12-03 11:25", "2026-12-03 11:28"]
         required: true
         default: now()
       status:
@@ -322,19 +320,21 @@ tables:
         default: "'preview'"
         description: >-
           preview (waiting for someone to check and approve it), approved (the
-          table's rows were replaced with the file's) or cancelled
+          tables' rows were replaced with the file's), cancelled, or out of date
+          (a workbook whose downloaded data had changed since it was
+          downloaded, so it can only be given back with today's)
       rows_in_file:
         type: integer
-        example: [92, 459, 910, 96402]
+        example: [92, 92, 1977, 1977]
         required: true
       rows_added:
         type: integer
-        example: [93, 0, 364, 0]
+        example: [93, 0, 0, 0]
         required: true
         description: Rows in the file that weren't in the table
       rows_changed:
         type: integer
-        example: [459, 459, 401, 10]
+        example: [459, 92, 1, 1]
         required: true
         description: Rows in both, with different values
       rows_removed:
@@ -346,29 +346,17 @@ tables:
         type: jsonb
         example:
           - '{"livestock": [1, 459, 0], "livestock_pressure": [92, 0, 0]}'
-          - '{"habitat_land_use": [0, 459, 0]}'
-          - '{"phosphate_sources": [0, 401, 0], "phosphate_point_diffuse": [364, 0, 0]}'
-          - '{"ea_scores": [0, 10, 0], "ea_thresholds": [0, 0, 0]}'
+          - '{"waterbody_figures": [0, 92, 0]}'
+          - '{"river_status_text": [0, 1, 0], "livestock": [0, 0, 0], ...}'
+          - '{"river_status_text": [0, 1, 0], "livestock": [0, 0, 0], ...}'
         description: >-
-          For a source file: the rows added, changed and deleted in each table
-          it fills (the three columns above are their totals). Empty for an
-          upload to one table.
+          For a workbook (or a source file): the rows added, changed and
+          deleted in each table it fills (the three columns above are their
+          totals). Empty for an upload to one table.
       approved_at:
         type: timestamptz
-        example: ["2026-11-18 13:51", "2026-11-18 15:10", "2026-11-18 15:25", "2026-11-18 15:53"]
-        description: When it was approved and the table's rows were replaced
-      examples:
-        type: jsonb
-        example:
-          - '{"livestock": {"waterbody": "Abbey River", "in": {...}, "out": {...}, "steps": {...}}}'
-          - '{"habitat_land_use": {"waterbody": "Abbey River", "in": {...}, "out": {...}, "steps": {...}}}'
-          - '{"phosphate_sources": {"waterbody": "Lower River Lew (Torridge)", "in": {...}, "out": {...}, "steps": {...}}}'
-          - '{"ea_scores": {"waterbody": "Waldon", "in": {...}, "out": {...}, "steps": {...}}}'
-        description: >-
-          A few of the file's rows, and what each table it fills makes of
-          them, for the admin page's Transformation panels (see
-          catalyst/admin/examples.py). Made from the file, so it can be made
-          again; empty for uploads before 20 November 2026 until it is
+        example: ["2026-11-18 13:51", "2026-11-20 11:20", "2026-12-03 11:26", "2026-12-03 11:29"]
+        description: When it was approved and the tables' rows were replaced
 
   publishes:
     title: Publishes
@@ -408,8 +396,8 @@ data_tables:
     description: >-
       The measured values behind the EA's statuses (e.g. Fish (EQR) 0.36): one
       row per catchment, measure and year.
-    filled_by: input
-    input: ea_classification_facts
+    filled_by: workbook
+    workbook: ea_facts
     columns:
       catchment_id:
         type: text
@@ -443,8 +431,8 @@ data_tables:
     description: >-
       Area of each habitat type in each catchment, its share of the
       catchment's habitat areas, and its relative coverage.
-    filled_by: input
-    input: habitat
+    filled_by: workbook
+    workbook: catchment_data
     columns:
       catchment_id:
         type: text
@@ -787,7 +775,8 @@ data_tables:
       The River Status page's text, written by the North Devon Biosphere: one
       row per catchment. Text can have paragraphs, bullets, bold, links,
       headings and sections, written as described under Location Text.
-    filled_by: excel
+    filled_by: workbook
+    workbook: catchment_data
     columns:
       catchment_id:
         type: text
@@ -830,8 +819,8 @@ data_tables:
       Species and Overheating), each from one of ESME's (Ecosystem Service Map
       Explorer) indicators for the river. Each is Very Low, Low, Medium, High
       or Very High.
-    filled_by: input
-    input: esme
+    filled_by: workbook
+    workbook: catchment_data
     columns:
       catchment_id:
         type: text
@@ -887,8 +876,8 @@ data_tables:
       2025 ecological class, its river information, its number of farms and
       its properties on public and private sewerage. A figure the lookup
       doesn't have is left empty.
-    filled_by: input
-    input: waterbody_lookup
+    filled_by: workbook
+    workbook: catchment_data
     columns:
       catchment_id:
         type: text
@@ -964,8 +953,8 @@ data_tables:
       The Poor, Moderate, Good and High thresholds for each measure in EA
       Scores, per catchment, as some depend on the river's type. Fixed for
       biology; the waterbody's latest boundaries for physico-chemistry.
-    filled_by: input
-    input: ea_classification_facts
+    filled_by: workbook
+    workbook: ea_facts
     columns:
       catchment_id:
         type: text
@@ -1000,8 +989,8 @@ data_tables:
     description: >-
       The number of each kind of livestock in each catchment, with its density
       and density rating.
-    filled_by: input
-    input: apha_livestock
+    filled_by: workbook
+    workbook: catchment_data
     columns:
       catchment_id:
         type: text
@@ -1039,8 +1028,8 @@ data_tables:
       The nitrogen and phosphate from each catchment's livestock (estimated
       from their densities), and the pressure that puts on the river: the
       Livestock risk tile.
-    filled_by: input
-    input: apha_livestock
+    filled_by: workbook
+    workbook: catchment_data
     columns:
       catchment_id:
         type: text
@@ -1074,8 +1063,8 @@ data_tables:
       Where each catchment's phosphate comes from (estimated by the EA's SAGIS
       model), as a percentage per source, at the end of AMP7 (2025) and AMP8
       (2030).
-    filled_by: input
-    input: sagis_phosphate
+    filled_by: workbook
+    workbook: catchment_data
     columns:
       catchment_id:
         type: text
@@ -1105,8 +1094,8 @@ data_tables:
       sources, e.g. sewage works) and Diffuse, from SAGIS, at the end of AMP7
       (2025) and AMP8 (2030). It includes phosphate from upstream, so it isn't
       always the sources added up.
-    filled_by: input
-    input: sagis_phosphate
+    filled_by: workbook
+    workbook: catchment_data
     columns:
       catchment_id:
         type: text
@@ -1135,8 +1124,8 @@ data_tables:
       The water company's planned improvements to its storm overflows, from
       Water UK's national plan: a row per overflow, named with Water UK's ID
       where a site has several.
-    filled_by: input
-    input: water_company_plans
+    filled_by: workbook
+    workbook: catchment_data
     columns:
       catchment_id:
         type: text
@@ -1180,7 +1169,8 @@ data_tables:
       The summary's figures are as typed, so they can be rounded; its totals
       are added up from them. Text can have paragraphs, bullets, bold and
       links, written as described under Location Text.
-    filled_by: excel
+    filled_by: workbook
+    workbook: catchment_data
     columns:
       location_id:
         type: integer
@@ -1327,7 +1317,8 @@ data_tables:
       Where each type of intervention is needed: one row per waterbody and
       intervention type. Update a row as funding is found and delivery starts
       and finishes.
-    filled_by: excel
+    filled_by: workbook
+    workbook: catchment_data
     columns:
       catchment_id:
         type: text
@@ -1379,7 +1370,8 @@ data_tables:
       numbered as in Intervention Types. The text above them is in Location
       Text. Text can have paragraphs, bullets, bold and links, written as
       described under Location Text.
-    filled_by: excel
+    filled_by: workbook
+    workbook: catchment_data
     columns:
       location_id:
         type: integer
@@ -1456,7 +1448,8 @@ data_tables:
       by themselves. A line starting with ## is a heading, ### a section that
       opens and closes (up to the next ## or ###; the first starts open), ####
       a smaller heading, and > a paragraph in a grey box.
-    filled_by: excel
+    filled_by: workbook
+    workbook: catchment_data
     columns:
       location_id:
         type: integer

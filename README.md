@@ -20,11 +20,11 @@ backend/                     all Python code, built into one Docker image
   catalyst/db/sync.py        compares schema.yaml with the database and applies changes
   catalyst/importers/api/    tables filled from outside sources (the EA's catchments, classifications, RNAGs,
                              storm overflows and the Untreated Sewage risk; River Obstacles; Ordnance Survey's postcodes)
-  catalyst/importers/inputs/ tables worked out from a source file (one of the original Power BI dashboard's),
-                             uploaded as it came, with the original's formulas (one module per file)
-  catalyst/importers/excel/  tables filled by Excel upload (one shared piece of code for all of them)
-  catalyst/admin/            the admin page: a diagram of every table (diagram.py, diagram.yaml);
-                             download any table; upload an Excel table, preview, approve; publish
+  catalyst/importers/workbook/ the two Excel workbooks that fill every other table: download, upload, preview,
+                             approve (layout.py says which sheets each has)
+  catalyst/importers/excel/  each table as Excel: its download, and its rows read back in and compared
+  catalyst/admin/            the admin page: a box for each workbook; a diagram of every table (diagram.py,
+                             diagram.yaml); download any table; publish
   catalyst/publish/          the publish step: writes each location's dashboard as web pages
   tests/
 imports/                     lists of what to import, and copies of every download and upload (see imports/README.md)
@@ -46,18 +46,16 @@ docker compose run --rm test            # run the backend tests
 The admin page is at <http://localhost:8000/admin> (name `admin`, password `admin`), and the
 published dashboards at <http://localhost:8080>.
 
-The admin page is a diagram of every table: where its data comes from and how they join up.
-Click a table to see its columns and download it as Excel (any table; map shapes are left
-out). On the left, where the data comes from: first each source file (**Upload file**, to
-upload it as it came, with the Power BI dashboard's formulas as its transformation), then each
-table filled by Excel upload (**Upload data**, to upload an edited copy), then at the bottom
-each import command (with the source's website and the command that downloads its tables
-again). Click a box in the Transformation column to see real data going through it: a few
-rows coming in, each step done to one waterbody's rows, and the rows that go into the table.
-The admin page's own records (Uploads and Publishes) aren't shown. It's made from
-`schema.yaml` each time it's opened, plus `backend/catalyst/admin/diagram.yaml` (the
-sections, and where each downloaded table comes from, its website, its command and its
-example: add a new importer's table there).
+The admin page has a box for each of the two workbooks (Catchment data, and EA classification
+facts), with **Download** and **Upload**, then a diagram of every table: where its data comes
+from and how they join up. On the left, where the data comes from: each workbook's blue sheets
+(the files we're sent), joined to the tables worked out from them, and its typed-in sheets;
+then at the bottom each import command (with the source's website and the command that
+downloads its tables again). Click a table to see which sheets it comes through, its columns,
+and its download as Excel (any table; map shapes are left out). The admin page's own records
+(Uploads and Publishes) aren't shown. It's made from `schema.yaml` each time it's opened, plus
+`backend/catalyst/admin/diagram.yaml` (the sections, and where each downloaded table comes
+from, its website and its command: add a new importer's table there).
 
 To connect a database client (DBeaver, pgAdmin, etc.): host `localhost`, port `5434`,
 database / user / password `catalyst`. To change these, copy `.env.example` to `.env`.
@@ -92,19 +90,18 @@ Each table is filled in one way, set by `filled_by` in `schema.yaml`:
 | `filled_by` | How | Tables so far |
 |---|---|---|
 | `api` | An importer downloads the data from an outside service (`backend/catalyst/importers/api/`) | Catchments, EA Classifications, EA Reasons for Not Achieving Good, Storm Overflows, River Obstacles, Postcodes |
-| `input` | Someone uploads a source file as it came, in the admin page; the original Power BI dashboard's formulas work out its tables (`backend/catalyst/importers/inputs/`, see [POWERBI-INPUTS-PLAN.md](POWERBI-INPUTS-PLAN.md)) | Livestock, Livestock Pressure (from APHA's livestock data); Waterbody Figures (from the Waterbody Lookup); ESME Risk Levels (from ESME); Habitat & Land Use (from Natural England's habitats); River Status Text (from Improvement Information); Phosphate Sources, Phosphate Continuous and Diffuse (from SAGIS); Sewerage Improvements (from Water UK's storm overflow plans); EA Scores, EA Thresholds (from the EA's classification facts) |
-| `excel` | Someone uploads an Excel file in the table's layout, in the admin page (`backend/catalyst/importers/excel/`) | Datasets, Location Text and Intervention Management's three tables |
+| `workbook` | Someone uploads a workbook in the admin page (`backend/catalyst/importers/workbook/`, see [ONE-WORKBOOK-PLAN.md](ONE-WORKBOOK-PLAN.md)); `workbook:` names which. Each table is a green sheet, worked out with Excel formulas from the files we're sent (the blue sheets), or an orange sheet, typed in | **Catchment data**, worked out: Livestock, Livestock Pressure (from APHA's livestock data); Waterbody Figures (from the Waterbody Lookup); ESME Risk Levels (from ESME); Habitat & Land Use (from Natural England's habitats); Phosphate Sources, Phosphate Continuous and Diffuse (from SAGIS); Sewerage Improvements (from Water UK's storm overflow plans). Typed in: River Status Text, Datasets, Location Text and Intervention Management's three tables. **EA classification facts**, worked out: EA Scores, EA Thresholds |
 
 ### Where the figures are worked out
 
 Two places, by one rule:
 
-- **When the data comes in** (a source file's upload, or an importer): anything that turns one
+- **When the data comes in** (a workbook's formulas, or an importer): anything that turns one
   file into each waterbody's figures. For example: unit changes (m² to hectares), densities,
   ratings and pressures (the Risk Levels tiles), each habitat's share of its waterbody, and
   each waterbody's storm overflow hours added up. The upload's preview then shows the figures
   themselves changing before anyone approves them, and each table holds what the dashboards
-  show, so its Excel download matches them.
+  show, so its green sheet and its Excel download match them.
 - **When the dashboards are published** (`backend/catalyst/publish/figures.py`): anything
   that needs more than one table, a whole location, or chooses what to show. For example:
   each waterbody's latest ecological status (the EA's classifications, with the Waterbody
@@ -113,8 +110,8 @@ Two places, by one rule:
   years, the Catchment Dashboard's totals, and Intervention Management's summary.
 
 Downloads are kept as they came ("As downloaded" on the admin page), and the publish step picks
-from them. If a formula used when the data comes in changes, use the source file's **Work it out
-again** on the admin page rather than uploading its file again.
+from them. To change a formula used when the data comes in, change it in the workbook and upload
+it: the preview shows the formula before and after, and what it changes.
 
 ### From an API
 
@@ -134,46 +131,51 @@ Each downloads and checks everything first, shows what it will change, and asks 
 other tables are replaced. Everything downloaded is kept in `imports/raw/` (not in the
 database: it can always be downloaded again). See `imports/README.md`.
 
-### From a source file (the admin page)
+### From the workbooks (the admin page)
 
-1. Log in to the admin page and click the source file's **Upload file**, on the left (e.g.
-   APHA livestock data). It says which sheet and columns the file needs.
-2. Upload the file as it came, without changing it.
-3. The preview shows what will be added, changed and deleted in each table it fills, and
-   any rows left out (waterbodies that aren't in the Catchments table).
-4. Approve it, and every table it fills is changed at once. Then **Publish**, as below.
+Two Excel 365 workbooks fill every table that isn't downloaded: **Catchment data** (the files
+we're sent, and everything typed in) and **EA classification facts** (the EA's facts, and the
+EA Data page's scores and thresholds). Their sheets are coloured: blue for the files as they
+were sent, yellow for the working (one short formula per column), green for the tables worked
+out from them, orange for the tables typed in, and grey for the downloaded tables (filled in by
+the server on every download, so formulas can use them; changes to them are ignored). Each
+workbook's About sheet says the same.
 
-If a formula changes later, download the last approved file (each upload's file is listed
-under **Upload file**, newest first) and upload it again: the preview shows what the new
-formula changes.
-
-Each of its tables has a **Power BI's formulas** box in the Transformation column. Click it to
-see the last approved file going through the formulas: a few of its rows (with only the columns
-used), each step done to one waterbody's rows (with where it is in the Power BI file), and the
-rows they make in the table. The examples are made when the file is uploaded and kept with it
-(`backend/catalyst/admin/examples.py`). To add another source file, see `backend/catalyst/importers/inputs/__init__.py`.
-
-### From Excel (the admin page)
-
-1. Log in to the admin page and click the table's **Upload data**, on the left.
-2. Download it as an Excel file.
-3. Add, change or delete rows. Keep the column names in row 1 as they are.
-4. Upload it. Every row is checked, then a preview shows exactly what will be added, changed
-   and deleted.
-5. Approve it, and the table's rows are replaced with the file's. Or cancel, and nothing
-   changes.
-6. Click **Publish** (in the Public dashboard box at the top of the admin page) to put
+1. Log in to the admin page and click the workbook's **Download** (in its box at the top). It's
+   the last approved workbook, with today's downloaded data in its grey sheets.
+2. Make the changes in Excel: type into an orange sheet, or paste a new file into its blue
+   sheet (its About sheet says how). Save it in Excel, so its formulas are worked out.
+3. **Upload** it in the same box. It's checked, then a preview shows exactly what will be added,
+   changed and deleted in each table, each formula that's changed, and each blue sheet's rows.
+4. Approve it, and every table it fills is changed at once, and it becomes the workbook that's
+   downloaded. Or cancel, and nothing changes.
+5. Click **Publish** (in the Public dashboard box at the top of the admin page) to put
    everything approved on the public dashboard. Until then, the box says how many uploads
    are approved but not published, so several can be approved and then published at once.
 
-Each upload replaces the whole table, so always start from a fresh download. Every uploaded
-file is kept in the database (the uploads table's `file` column, so it's in the database's
-backups) and listed under its Upload data: to go back to an earlier version, download its file
-and upload it again.
+A workbook is refused, with the reason, if it wasn't saved in Excel after it was downloaded, if
+another one was approved since it was downloaded (download the latest and make the changes
+again), or if a sheet the server reads is missing. If the downloaded data has changed since it
+was downloaded (an importer has run), its upload offers **Get this file with today's downloaded
+data**: open it in Excel, save it and upload it again. Nothing typed is lost.
 
-To make another table uploadable, add `filled_by: excel` to it in `schema.yaml` and run
-`schema apply`. It then appears in the admin page, with no code to write. (Its columns must
-be text, numbers, yes/no or dates, and it needs a primary key: see the top of `schema.yaml`.)
+Every uploaded file is kept in the database (the uploads table's `file` column, so it's in the
+database's backups). To go back to an earlier version, open the box's **Earlier versions** and
+click **Put it back**: open the file in Excel, save it and upload it, and its preview shows what
+going back changes.
+
+Before 3 December 2026, each source file and each typed-in table was uploaded on its own. Those
+uploads are still listed in the uploads table, and each still has its page, but can't be approved
+now. Until a workbook has been approved, its **Download** makes the first one from the source
+files last uploaded on their own (`backend/catalyst/importers/workbook/first.py`).
+
+To make another table come from a workbook, add `filled_by: workbook` and `workbook:
+catchment_data` to it in `schema.yaml`, give it a number in `diagram.yaml` (`numbers`), and run
+`schema apply`. Then add its sheet to the workbook in Excel, named with its number and title
+(e.g. 25 Farm Visits), with its column names in row 1, and upload it. (Its columns must be text,
+numbers, yes/no or dates, and it needs a primary key: see the top of `schema.yaml`.) That makes
+it a typed-in (orange) table; one worked out from a blue sheet also needs adding to
+`backend/catalyst/importers/workbook/layout.py`.
 
 ### Admin logins
 
@@ -226,9 +228,9 @@ Each location gets a folder (e.g. `published/north-devon/`) with:
 - `catchment-dashboard/`, and `catchment-dashboard/<operational catchment>/` (e.g. `torridge/`);
 - `intervention-management/` and `catchment-insights/`.
 
-Panels whose data has a table are filled in, from the EA's data, the Excel tables (text, risk
+Panels whose data has a table are filled in, from the EA's data, the workbooks' tables (text, risk
 levels, interventions, thresholds, farms, livestock, phosphate, sewerage and so on) and the "i"
-buttons (from the Datasets table, also uploaded in Excel: one row per table, with its text). A panel is shown empty while its table has no rows for that
+buttons (from the Datasets table, typed into the Catchment data workbook: one row per table, with its text). A panel is shown empty while its table has no rows for that
 catchment. Each new data table needs a place on a page, in
 `backend/catalyst/publish/templates/` (calculations such as percentages go in
 `backend/catalyst/publish/figures.py`).
@@ -425,7 +427,8 @@ On the VM (run `git` without `sudo`):
    reach the address any other way (for example with an entry in your computer's hosts file):
    the front door would ask for the certificate, and Let's Encrypt would refuse it.
 
-9. Log in to the admin page, upload the Excel tables, approve them, and click **Publish**.
+9. Log in to the admin page, upload the two workbooks (downloaded from your own machine's admin
+   page), approve them, and click **Publish**.
    Once the DNS record is there, the admin page is at <https://rivers.smartbiosphere.com/admin>.
    Before then, reach it through an SSH tunnel to its container:
 

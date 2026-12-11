@@ -3,14 +3,14 @@
 `model` gathers them: every table and column from schema.yaml (each table's
 `title`, `description` and `filled_by`, each column's `description` and
 `example`), plus the sections, where each downloaded table comes from (with its
-web page and command), what's done to its data on the way in (its
-transformation, with a downloaded table's example), where each data table is
-shown on the dashboards and the extra links from diagram.yaml, each table's
-number (as on the numbered screenshots of the dashboards), and each source file
-(catalyst.importers.inputs) with the tables it fills and the formulas it uses.
-The admin page adds the row counts and the
-uploads, and templates/home.html draws the diagram from them. (A source file's
-or Excel table's example is made from its last approved file: examples.py.)
+web page and command), where each data table is shown on the dashboards and the
+extra links from diagram.yaml, and each table's number (as on the numbered
+screenshots of the dashboards). It also has the two workbooks
+(catalyst.importers.workbook): each one's blue sheets, with the tables worked
+out from them, and its typed-in tables; and each table's sheet in them, which
+the diagram is drawn by. The admin page adds the row counts and the uploads,
+and templates/home.html draws the diagram from them. (The workbooks show the
+working, so the page has no Transformation panels since 3 December 2026.)
 
 The tables in `left_off` (the admin page's own records) aren't on the page.
 
@@ -31,14 +31,16 @@ from geoalchemy2 import Geometry
 from sqlalchemy.dialects import postgresql
 
 from catalyst.db.schema import CATCHMENT_REFERENCE, Schema, load_schema
-from catalyst.importers import inputs
+from catalyst.importers.workbook import layout as workbook_layout
+from catalyst.importers.workbook.first import TEXTS as WORKBOOK_TEXTS
+from catalyst.importers.workbook.layout import COLOURS, WORKBOOKS, kind, numbers, sheet_name
 
 DIAGRAM_FILE = Path(__file__).with_name("diagram.yaml")
-FILLS = {"api", "input", "excel", "command", "admin"}
+FILLS = {"api", "workbook", "command", "admin"}
 # What a table holds, shown in its box (where it comes from is in the column on its left). An importer's tables
-# are as downloaded, unless their `filled` entry in diagram.yaml says `worked_out: true`; a source file's are
-# worked out; an Excel table's are typed in. Tables no data comes into (e.g. Uploads) have none.
-HOLDS = {"downloaded": "As downloaded", "worked_out": "Worked out", "typed": "Typed in"}
+# are downloaded, unless their `filled` entry in diagram.yaml says `worked_out: true`; a workbook's are worked
+# out or typed in (its sheet's colour). Tables no data comes into (e.g. Uploads) have none.
+HOLDS = {"downloaded": "Downloaded", "worked_out": "Worked out", "typed": "Typed in"}
 
 MAP_SHAPES = {
     "POINT": "Map point", "MULTIPOINT": "Map points",
@@ -50,6 +52,9 @@ WORDS = {"id": "ID", "ea": "EA", "url": "URL", "ha": "(ha)", "km": "(km)", "ids"
 PLURALS = {"Text": "text", "Whole number": "whole numbers", "Number": "numbers", "Date": "dates",
            "Date and time": "dates and times", "Yes / No": "yes / no values", "ID code": "ID codes"}
 SENTENCE_END = re.compile(r"(?<!e\.g)(?<!i\.e)\.\s")  # not the dot in "e.g. " or "i.e. "
+# What diagram.yaml's `filled` can say about a table: how it's filled (if schema.yaml doesn't say), where from (its
+# source, web page and command), a note, and whether an importer works it out rather than downloading it.
+FILLED_OPTIONS = {"how", "source", "url", "command", "note", "worked_out"}
 
 
 @dataclass
@@ -70,14 +75,16 @@ def model(schema: Schema | None = None, counts: dict[str, int] | None = None,
     unknown = [name for name in filled if name not in tables]
     if unknown:
         raise ValueError(f"The `filled` list in diagram.yaml has {', '.join(unknown)}, which isn't in schema.yaml")
-    problems = inputs.check(schema)
+    problems = workbook_layout.check(schema)
     if problems:
         raise ValueError(" ".join(problems))
 
     left_off = _left_off(schema, config.get("left_off") or [])
     sections = _sections(schema, config, left_off)
     shown = _dashboard(schema, config.get("dashboard") or {})
-    numbers = _numbers(schema, config.get("numbers") or {}, shown)
+    numbered = _numbers(schema, config.get("numbers") or {}, shown)
+    books = _workbooks(schema)
+    sheets = _sheets(schema, books)
     return {
         "sections": [
             {"title": s.title, "description": s.description, "data": s.data, "tables": [t.name for t in s.tables]}
@@ -85,104 +92,56 @@ def model(schema: Schema | None = None, counts: dict[str, int] | None = None,
         ],
         "tables": [
             {**_table(t, schema, s.title, filled.get(t.name) or {}, shown.get(t.name, []), (counts or {}).get(t.name)),
-             "number": numbers.get(t.name), "transform": _transform(t, filled.get(t.name) or {})}
+             "number": numbered.get(t.name), "sheet": sheets.get(t.name)}
             for s in sections for t in s.tables
         ],
         "links": [l for l in _links(schema, config.get("links") or []) if not {l["from"], l["to"]} & left_off],
         "holds": [{"key": key, "label": label} for key, label in HOLDS.items()],
-        "inputs": [_input(source) for source in inputs.INPUTS.values() if source.name in schema.input_tables.values()],
+        "workbooks": books,
     }
 
 
-def _input(source: inputs.Input) -> dict:
-    """A source file: where it comes from and what's read from it (each table's transformation is on the table)."""
-    return {
-        "name": source.name,
-        "title": source.title,
-        "provider": source.provider,
-        "url": source.url,
-        "file": source.file,
-        "sheet": source.sheet,
-        "headings": list(source.headings),
-        "more_sheets": [{"sheet": name, "headings": list(headings)} for name, headings in source.more_sheets.items()],
-        "tables": source.tables,
-    }
+def _workbooks(schema: Schema) -> list[dict]:
+    """The two workbooks, as the diagram's left column shows them: each one's blue sheets (in the order of the
+    first table each fills), with the tables worked out from it, and its typed-in tables (its orange sheets).
+    None if schema.yaml doesn't have every table on a sheet (e.g. a test's own schema)."""
+    if not set(numbers()) <= set(schema.metadata.tables):
+        return []
+    books = []
+    for layout in WORKBOOKS.values():
+        texts = WORKBOOK_TEXTS[layout.name]
+        blue = sorted(layout.inputs, key=lambda i: min(numbers()[t] for t in i.fills))
+        books.append({
+            "name": layout.name,
+            "title": layout.title,
+            "inputs": [
+                {"sheet": i.sheet, "input": i.input, "holds": texts.holds.get(i.sheet, ""),
+                 "working": [i.working, *i.more_working], "fills": list(i.fills)}
+                for i in blue
+            ],
+            "typed": [t for t in layout.tables(schema) if kind(schema, t) == "typed in"],
+            "downloaded": layout.downloaded(schema),
+            "new_file": list(texts.new_file),  # how to put in a new file, as its About sheet says
+        })
+    return books
 
 
-def _transform(table: sa.Table, filled: dict) -> dict | None:
-    """A table's transformation, the diagram's middle column: its inputs, and the steps (the function) that turn
-    them into the table's columns, with a downloaded table's example. None for a table no data comes into (e.g.
-    Locations)."""
-    fill = table.info.get("filled_by")
-    columns = [c.name for c in table.columns]
-    if fill == "input":
-        source = inputs.INPUTS[table.info["input"]]
-        read = source.file_columns(table.name)
-        steps = [
-            {"columns": list(step.columns), "inputs": list(step.inputs), "text": step.text}
-            for step in source.table_steps(table.name)
-        ]
-        return {
-            "kind": "input", "name": "Formulas", "sub": _steps(len(steps)),
-            "from": source.title, "input": source.name, "file": source.file, "sheet": source.table_sheet(table.name),
-            "inputs": read, "steps": steps,
-        }
-    if fill == "api":
-        read = filled.get("inputs") or []
-        steps = [
-            {"columns": [], "inputs": [], "text": _step_text(step), "example": _step_example(step)}
-            for step in filled.get("transformation") or []
-        ]
-        return {
-            "kind": "api", "name": "Reshaped", "sub": _steps(len(steps)) if steps else "By the importer",
-            "from": filled.get("source"), "file": filled.get("input"), "sheet": None, "inputs": read, "steps": steps,
-            "example": _api_example(table, filled.get("example")),
-        }
-    if fill == "excel":
-        return {
-            "kind": "excel", "name": "1 to 1", "sub": "No change", "from": "An Excel file in the table's layout",
-            "file": None, "sheet": None, "inputs": columns,
-            "steps": [{
-                "columns": columns, "inputs": columns,
-                "text": "Each column goes in as it is. The upload is only checked for its column names, each value's "
-                        "type, and rows that are there twice.",
-            }],
-        }
-    return None
-
-
-def _steps(steps: int) -> str:
-    """e.g. 5 steps."""
-    return f"{steps} step{'' if steps == 1 else 's'}"
-
-
-def _step_text(step) -> str:
-    """A downloaded table's step: a sentence, or `step` and its `example`."""
-    return step if isinstance(step, str) else step["step"]
-
-
-def _step_example(step) -> str | None:
-    return None if isinstance(step, str) else step.get("example")
-
-
-def _api_example(table: sa.Table, example) -> dict | None:
-    """A downloaded table's example from diagram.yaml: a few rows of the download (`in`), and the same rows in the
-    table (`out`), each as {columns, rows}, as a source file's are (examples.py)."""
-    if example is None:
-        return None
-    problem = f"The `filled` list in diagram.yaml gives {table.name} an example"
-    if not isinstance(example, dict) or set(example) - {"about", "in", "out"}:
-        raise ValueError(f"{problem} that isn't `about`, `in` and `out`")
-    shown = {}
-    for side in ("in", "out"):
-        rows = example.get(side)
-        if not isinstance(rows, list) or not rows or not all(isinstance(row, dict) for row in rows):
-            raise ValueError(f"{problem} without `{side}`: a list of rows, each a column's name and its value")
-        columns = list(dict.fromkeys(name for row in rows for name in row))
-        if side == "out" and (unknown := [name for name in columns if name not in table.columns]):
-            raise ValueError(f"{problem} with {', '.join(unknown)}, which isn't one of its columns in schema.yaml")
-        shown[side] = {"columns": columns, "rows": [[row.get(name) for name in columns] for row in rows]}
-    return {"about": str(example.get("about") or ""), **shown}
+def _sheets(schema: Schema, books: list[dict]) -> dict[str, dict]:
+    """Each table's sheet in the workbooks: its colour (green, orange or grey) and name, the workbook(s) it's in,
+    and for a green sheet, the blue sheet it's worked out from and the yellow sheets the working is on."""
+    sheets: dict[str, dict] = {}
+    for book in books:
+        tables = [*(t for i in book["inputs"] for t in i["fills"]), *book["typed"], *book["downloaded"]]
+        for table in tables:
+            found = sheets.setdefault(table, {
+                "colour": COLOURS[kind(schema, table)], "name": sheet_name(schema, table), "books": [],
+                "blue": None, "working": [],
+            })
+            found["books"].append({"name": book["name"], "title": book["title"]})
+        for i in book["inputs"]:
+            for table in i["fills"]:
+                sheets[table].update(blue=i["sheet"], working=i["working"])
+    return sheets
 
 
 def _left_off(schema: Schema, names) -> set[str]:
@@ -259,17 +218,9 @@ def _table(table: sa.Table, schema: Schema, section: str, filled: dict, dashboar
     url = filled.get("url")
     if url is not None and not str(url).startswith("https://"):
         raise ValueError(f"The `filled` list in diagram.yaml gives {table.name} the web page {url}, which should start with https://")
-    steps = filled.get("transformation") or []
-    if not isinstance(steps, list) or not all(
-        isinstance(step, str) or (isinstance(step, dict) and isinstance(step.get("step"), str) and set(step) <= {"step", "example"}
-                                  and isinstance(step.get("example", ""), str))
-        for step in steps
-    ):
-        raise ValueError(f"The `filled` list in diagram.yaml gives {table.name} a transformation that isn't a list of steps "
-                         "(each a sentence, or `step` and its `example`)")
-    read = filled.get("inputs") or []
-    if not isinstance(read, list) or not all(isinstance(name, str) for name in read):
-        raise ValueError(f"The `filled` list in diagram.yaml gives {table.name} inputs that aren't a list of column names")
+    if unknown := set(filled) - FILLED_OPTIONS:
+        raise ValueError(f"The `filled` list in diagram.yaml gives {table.name} {', '.join(sorted(unknown))}, which it "
+                         f"doesn't use: only {', '.join(sorted(FILLED_OPTIONS))}")
     worked_out = filled.get("worked_out", False)
     if not isinstance(worked_out, bool) or (worked_out and fill != "api"):
         raise ValueError(f"The `filled` list in diagram.yaml gives {table.name} worked_out: {worked_out}, but it can only be "
@@ -282,14 +233,12 @@ def _table(table: sa.Table, schema: Schema, section: str, filled: dict, dashboar
         "summary": _first_sentence(_plain(table.comment)),
         "kind": "data" if table.name in schema.data_tables else "core",
         "section": section,
-        "fill": fill,  # api, input, excel, command or admin
-        "holds": _holds(fill, worked_out),  # a key of HOLDS, or None
-        "input": table.info.get("input"),  # for `filled_by: input`, the source file it's worked out from
+        "fill": fill,  # api, workbook, command or admin
+        "holds": _holds(table, schema, fill, worked_out),  # a key of HOLDS, or None
         "source": filled.get("source"),
         "url": url,  # the source's web page
         "command": f"docker compose run --rm {filled['command']}" if filled.get("command") else None,
         "note": filled.get("note"),
-        "transformation": [_step_text(step) for step in steps],  # what's done to the data on the way in; none: 1 to 1
         "dashboard": dashboard,  # where it's shown on the dashboards: [{page, panels}]
         "rows": rows,
         "one_row_per": [_label(c) for c in key] if len(key) > 1 else None,
@@ -297,11 +246,13 @@ def _table(table: sa.Table, schema: Schema, section: str, filled: dict, dashboar
     }
 
 
-def _holds(fill: str, worked_out: bool) -> str | None:
+def _holds(table: sa.Table, schema: Schema, fill: str, worked_out: bool) -> str | None:
     """What a table holds (see HOLDS)."""
     if fill == "api":
         return "worked_out" if worked_out else "downloaded"
-    return {"input": "worked_out", "excel": "typed"}.get(fill)
+    if fill == "workbook":
+        return "worked_out" if kind(schema, table.name) == "worked out" else "typed"
+    return None
 
 
 def _column(column: sa.Column, key_size: int) -> dict:
@@ -334,7 +285,7 @@ def _links(schema: Schema, extra: list[dict]) -> list[dict]:
         {"from": t.name, "column": c.name, "to": fk.column.table.name, "kind": "id", "required": not c.nullable}
         for t in tables.values() for c in t.columns for fk in c.foreign_keys
     ]
-    groups = {"data tables": list(schema.data_tables), "excel tables": list(schema.excel_tables)}
+    groups = {"data tables": list(schema.data_tables)}
     for entry in extra:
         table_name, _, column_name = entry["from"].partition(".")
         if table_name not in tables or column_name not in tables[table_name].columns:

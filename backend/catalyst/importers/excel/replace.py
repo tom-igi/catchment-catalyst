@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from dataclasses import dataclass
 from typing import Any
 
@@ -61,8 +62,11 @@ def lock(conn: sa.Connection, table: sa.Table) -> None:
     conn.execute(sa.text(f'LOCK TABLE "{table.name}" IN SHARE ROW EXCLUSIVE MODE'))
 
 
-def compare(conn: sa.Connection, table: sa.Table, rows: list[FileRow]) -> Comparison:
-    """What uploading these rows would change. Raises UploadError for links to rows that don't exist."""
+def compare(conn: sa.Connection, table: sa.Table, rows: list[FileRow], digits: int | None = None) -> Comparison:
+    """What uploading these rows would change. Raises UploadError for links to rows that don't exist.
+
+    With `digits`, numbers that agree to that many significant figures count as the same (Excel and Python
+    can work a figure out differently in its last digit)."""
     problems = _missing_links(conn, table, rows)
     if problems:
         raise UploadError(problems)
@@ -78,7 +82,7 @@ def compare(conn: sa.Connection, table: sa.Table, rows: list[FileRow]) -> Compar
         if old is None:
             added.append(row)
             continue
-        different = [c for c in row.values if row.values[c] != old[c]]
+        different = [c for c in row.values if not _same(row.values[c], old[c], digits)]
         if different:
             changed.append(Changed(row, old, different))
         else:
@@ -106,6 +110,13 @@ def replace(conn: sa.Connection, table: sa.Table, comparison: Comparison) -> Non
         )
     if comparison.added:
         conn.execute(table.insert(), [r.values for r in comparison.added])
+
+
+def _same(new: Any, old: Any, digits: int | None) -> bool:
+    if new == old:
+        return True
+    numbers = all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (new, old))
+    return digits is not None and numbers and math.isclose(new, old, rel_tol=10 ** -digits)
 
 
 def _missing_links(conn: sa.Connection, table: sa.Table, rows: list[FileRow]) -> list[str]:

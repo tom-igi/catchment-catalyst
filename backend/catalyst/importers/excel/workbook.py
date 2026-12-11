@@ -1,13 +1,13 @@
-"""The Excel files: a table's download, and reading an edited copy back in.
+"""Tables as Excel: each table's download, and each value read back in, checked against its column.
 
 The download has one sheet: the column names in row 1, then one row per row
-of the table. An upload must look the same (the columns can be in any order),
-and is read from its first sheet.
+of the table. Map shapes are left out: each is thousands of coordinates, no
+use in Excel, and a large one can be longer than an Excel cell holds (32,767
+characters). So are files (the uploads' own files): each can be downloaded
+from its upload.
 
-Any table can be downloaded, but only Excel tables can be uploaded. Map shapes
-are left out of downloads: each is thousands of coordinates, no use in Excel,
-and a large one can be longer than an Excel cell holds (32,767 characters).
-So are files (the uploads' own files): each can be downloaded from its upload.
+A workbook's green and orange sheets are read back in row by row (read_row),
+each value converted to its column's type, and its keys checked (duplicates).
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from zoneinfo import ZoneInfo
 
 import sqlalchemy as sa
 from geoalchemy2 import Geometry
-from openpyxl import Workbook, load_workbook
+from openpyxl import Workbook
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Font
 from openpyxl.utils import get_column_letter
@@ -82,7 +82,7 @@ def write_table(table: sa.Table, rows: Iterable[Mapping[str, Any]]) -> bytes:
     # The row number is counted here: openpyxl works out sheet.max_row by looking at
     # every cell, which made a large table (e.g. 27,000 rows) take minutes.
     for row_number, row in enumerate(rows, start=2):
-        values = [_cell_value(row[c.name]) for c in columns]
+        values = [cell_value(row[c.name]) for c in columns]
         sheet.append(values)
         for column_number, value in enumerate(values, start=1):
             if isinstance(value, str) and value.startswith("="):  # text, not a formula for Excel to run
@@ -114,7 +114,7 @@ def write_table(table: sa.Table, rows: Iterable[Mapping[str, Any]]) -> bytes:
     return out.getvalue()
 
 
-def _cell_value(value: Any) -> Any:
+def cell_value(value: Any) -> Any:
     """A value as Excel can hold it. Only tables that can't be uploaded have values that need changing."""
     if isinstance(value, datetime.datetime) and value.tzinfo is not None:
         return value.astimezone(UK).replace(tzinfo=None)  # Excel has no time zones
@@ -129,64 +129,9 @@ def _cell_value(value: Any) -> Any:
     return str(value)  # e.g. a UUID
 
 
-# --- Reading an upload -------------------------------------------------------
+# --- Reading a table's rows (a workbook's sheet: catalyst.importers.workbook.upload) ----
 
-def read_upload(table: sa.Table, data: bytes) -> list[FileRow]:
-    """Read and check an uploaded file for the table. Raises UploadError listing every problem."""
-    try:
-        workbook = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
-    except Exception:  # openpyxl raises many kinds of error for files it can't read
-        raise UploadError([
-            "This isn't an Excel file (.xlsx). If it's an older .xls file or a CSV file, "
-            "open it in Excel and save it as an Excel Workbook (.xlsx)."
-        ]) from None
-    try:
-        sheet = workbook.worksheets[0]
-        sheet.reset_dimensions()  # read every row, even if the file says it has fewer
-        lines = sheet.iter_rows(values_only=True)
-        positions = _read_headings(table, next(lines, ()))
-        problems: list[str] = []
-        rows = []
-        for line, cells in enumerate(lines, start=2):
-            row = _read_row(table, positions, line, cells, problems)
-            if row is not None:
-                rows.append(row)
-    finally:
-        workbook.close()
-
-    problems.extend(_duplicates(table, rows))
-    if problems:
-        raise UploadError(problems)
-    return rows
-
-
-def _read_headings(table: sa.Table, cells: tuple) -> dict[str, int]:
-    """Where each of the table's columns is in the file."""
-    names = [str(cell).strip().lower() if cell is not None else "" for cell in cells]
-    expected = list(table.columns.keys())
-    if not any(names):
-        raise UploadError([f"Row 1 of the first sheet should have the column names: {', '.join(expected)}."])
-
-    problems = []
-    positions: dict[str, int] = {}
-    for i, name in enumerate(names):
-        if name in positions:
-            problems.append(f"The column {name} appears twice.")
-        elif name:
-            positions[name] = i
-    missing = [name for name in expected if name not in positions]
-    unknown = [name for name in positions if name not in expected]
-    if missing:
-        problems.append(f"Missing column(s): {', '.join(missing)}.")
-    if unknown:
-        problems.append(f"Column(s) that aren't in the {table.name} table: {', '.join(unknown)}.")
-    if problems:
-        problems.append(f"Row 1 of the first sheet should have exactly these column names: {', '.join(expected)}.")
-        raise UploadError(problems)
-    return positions
-
-
-def _read_row(table: sa.Table, positions: dict[str, int], line: int, cells: tuple, problems: list[str]) -> FileRow | None:
+def read_row(table: sa.Table, positions: dict[str, int], line: int, cells: tuple, problems: list[str]) -> FileRow | None:
     """One row of the file, converted to the columns' types. None if the row is empty."""
     raw = {name: cells[i] if i < len(cells) else None for name, i in positions.items()}
     if all(value is None or (isinstance(value, str) and not value.strip()) for value in raw.values()):
@@ -204,7 +149,7 @@ def _read_row(table: sa.Table, positions: dict[str, int], line: int, cells: tupl
     return FileRow(line, values)
 
 
-def _duplicates(table: sa.Table, rows: list[FileRow]) -> list[str]:
+def duplicates(table: sa.Table, rows: list[FileRow]) -> list[str]:
     """Rows that have the same value(s) in the primary key or a column that must be unique."""
     problems = []
     for key in _unique_keys(table):

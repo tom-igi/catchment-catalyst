@@ -184,78 +184,55 @@ def test_duplicate_names_are_rejected(tmp_path):
         load_schema(path)
 
 
-def test_which_tables_are_filled_by_excel():
+def test_which_tables_are_filled_by_a_workbook():
     schema = load_schema()
-    assert schema.excel_tables[:3] == ["datasets", "river_status_text", "intervention_types"]  # in the order of schema.yaml
-    assert {"intervention_waterbodies", "location_text"} <= set(schema.excel_tables)
-    assert not {"catchments", "ea_classifications", "storm_overflows"} & set(schema.excel_tables)
+    assert list(schema.workbook_tables)[:3] == ["datasets", "ea_scores", "habitat_land_use"]  # in the order of schema.yaml
+    assert schema.workbook_tables["ea_scores"] == schema.workbook_tables["ea_thresholds"] == "ea_facts"
+    assert {schema.workbook_tables[t] for t in ("river_status_text", "livestock", "location_text")} == {"catchment_data"}
+    assert not {"catchments", "ea_classifications", "storm_overflows"} & set(schema.workbook_tables)
     assert schema.metadata.tables["catchments"].info["filled_by"] == "api"
 
 
-def test_tables_filled_by_excel_must_suit_an_upload():
+def test_tables_filled_by_a_workbook_must_suit_an_upload_and_say_which():
     with pytest.raises(SchemaError) as error:
         make_schema("""
             tables:
               things:
-                filled_by: excel
+                filled_by: workbook
+                workbook: catchment_data
                 columns:
                   id: {type: integer, primary_key: true, identity: true}
                   shape: {type: "geometry(Point, 4326)"}
                   tags: {type: "text[]"}
                   score: {type: real}
               keyless:
-                filled_by: excel
+                filled_by: workbook
+                workbook: catchment_data
                 columns:
                   name: {type: text}
               others:
-                filled_by: spreadsheet
+                filled_by: excel
                 columns:
                   name: {type: text}
-        """)
-    problems = "\n".join(error.value.problems)
-    for expected in [
-        "tables.things.columns.id: tables filled by Excel can't have numbered ('identity') columns",
-        "tables.things.columns.shape: Excel uploads can only fill text, varchar(N), integer",
-        "tables.things.columns.tags: Excel uploads can only fill",
-        "tables.things.columns.score: Excel uploads can only fill",
-        "tables.keyless: tables filled by Excel need a primary key",
-        "tables.others: 'filled_by' must be one of: api, excel, input",
-    ]:
-        assert expected in problems
-
-
-def test_tables_worked_out_from_a_source_file_say_which():
-    schema = load_schema()
-    assert schema.input_tables == {
-        "waterbody_figures": "waterbody_lookup", "livestock": "apha_livestock", "livestock_pressure": "apha_livestock",
-        "esme_risk_levels": "esme", "habitat_land_use": "habitat",
-        "phosphate_sources": "sagis_phosphate",
-        "phosphate_point_diffuse": "sagis_phosphate", "sewerage_improvements": "water_company_plans",
-        "ea_scores": "ea_classification_facts", "ea_thresholds": "ea_classification_facts",
-    }
-    assert not set(schema.input_tables) & set(schema.excel_tables)  # not uploaded 1 to 1 as well
-    with pytest.raises(SchemaError) as error:
-        make_schema("""
-            tables:
               unnamed:
-                filled_by: input
+                filled_by: workbook
                 columns:
                   id: {type: integer, primary_key: true}
               misplaced:
-                filled_by: excel
-                input: apha_livestock
+                filled_by: api
+                workbook: catchment_data
                 columns:
                   id: {type: integer, primary_key: true}
-              keyless:
-                filled_by: input
-                input: somewhere
-                columns:
-                  name: {type: text}
         """)
     problems = "\n".join(error.value.problems)
     for expected in [
-        "tables.unnamed: tables with 'filled_by: input' need 'input'",
-        "tables.misplaced: 'input' is only for tables with 'filled_by: input'",
-        "tables.keyless: tables filled by Excel need a primary key",  # the same rules as an Excel upload
+        "tables.things.columns.id: tables filled by a workbook can't have numbered ('identity') columns",
+        "tables.things.columns.shape: a workbook can only fill text, varchar(N), integer",
+        "tables.things.columns.tags: a workbook can only fill",
+        "tables.things.columns.score: a workbook can only fill",
+        "tables.keyless: tables filled by a workbook need a primary key",
+        "tables.others: 'filled_by' must be one of: api, workbook",
+        "tables.unnamed: tables with 'filled_by: workbook' need 'workbook'",
+        "tables.misplaced: 'workbook' is only for tables with 'filled_by: workbook'",
     ]:
         assert expected in problems

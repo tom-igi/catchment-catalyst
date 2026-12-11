@@ -65,12 +65,9 @@ def test_the_model_says_how_each_table_is_filled():
     # Tables downloaded by the same command share one box on the page.
     assert tables["ea_classifications"]["command"] == tables["ea_rnags"]["command"] != tables["catchments"]["command"]
     assert tables["catchments"]["command"] == "docker compose run --rm importer catchments imports/catchments.json"
-    assert tables["ea_scores"]["fill"] == "input" and tables["location_text"]["fill"] == "excel"
+    assert tables["ea_scores"]["fill"] == tables["location_text"]["fill"] == "workbook"
     assert tables["locations"]["fill"] == "command"
-    assert all(t["fill"] in {"api", "input", "excel"} for t in tables.values() if t["kind"] == "data")
-    # Tables worked out from the same source file share one box on the page, too.
-    assert tables["livestock"]["fill"] == tables["livestock_pressure"]["fill"] == "input"
-    assert tables["livestock"]["input"] == tables["livestock_pressure"]["input"] == "apha_livestock"
+    assert all(t["fill"] in {"api", "workbook"} for t in tables.values() if t["kind"] == "data")
     assert tables["locations"]["summary"].startswith("One row per dashboard location (e.g. North Devon): ")
     assert tables["ea_scores"]["one_row_per"] == ["Catchment ID", "Measure", "Year"]
 
@@ -78,71 +75,63 @@ def test_the_model_says_how_each_table_is_filled():
 def test_the_model_says_what_each_table_holds():
     model = diagram.model(load_schema())
     tables = {t["name"]: t for t in model["tables"]}
-    # As downloaded (an importer's), worked out (a source file's, or an importer's that adds them up) or typed in (Excel).
+    # Downloaded (an importer's), worked out (a workbook's green sheets, or an importer's that adds them up) or typed in
+    # (a workbook's orange sheets).
     assert (tables["ea_classifications"]["holds"], tables["catchments"]["holds"]) == ("downloaded", "downloaded")
     assert tables["sewage_overflow_pressure"]["holds"] == "worked_out"  # added up from the storm overflow returns
     assert tables["waterbody_figures"]["holds"] == "worked_out"
     assert (tables["location_text"]["holds"], tables["datasets"]["holds"]) == ("typed", "typed")
-    assert (tables["river_status_text"]["fill"], tables["river_status_text"]["holds"]) == ("excel", "typed")  # written by the Biosphere
+    assert (tables["river_status_text"]["fill"], tables["river_status_text"]["holds"]) == ("workbook", "typed")  # written by the Biosphere
     assert tables["locations"]["holds"] is None  # no data comes into it
-    assert [h["label"] for h in model["holds"]] == ["As downloaded", "Worked out", "Typed in"]  # each box says which
+    assert [h["label"] for h in model["holds"]] == ["Downloaded", "Worked out", "Typed in"]  # each box says which
     assert all(t["holds"] for t in tables.values() if t["kind"] == "data")
 
 
-def test_the_model_says_what_happens_to_the_data_on_the_way_in():
-    tables = {t["name"]: t for t in diagram.model(load_schema())["tables"]}
-    # Each importer says what it does to its downloads, in a few steps...
-    for t in tables.values():
-        if t["fill"] == "api":
-            assert t["transformation"] and all(isinstance(step, str) and step.endswith(".") for step in t["transformation"]), t["name"]
-    assert "#N/A" in " ".join(tables["storm_overflows"]["transformation"])  # not cut off as a YAML comment
-    # ...Excel uploads are copied 1 to 1...
-    assert all(t["transformation"] == [] for t in tables.values() if t["fill"] == "excel")
-    # ...and a source file's tables are worked out with the original Power BI dashboard's formulas.
-    sources = {i["name"]: i for i in diagram.model(load_schema())["inputs"]}
-    assert sources["waterbody_lookup"]["tables"] == ["waterbody_figures"]
-    assert sources["apha_livestock"]["headings"][0] == "Catchment Name" and sources["apha_livestock"]["sheet"] == "Appendix 1 EIR2026_00630"
-
-
-def test_each_table_has_its_own_transformation():
-    tables = {t["name"]: t for t in diagram.model(load_schema())["tables"]}
-    # A source file's: its inputs (the file's columns it reads), and a step for each of its columns.
-    pressure = tables["livestock_pressure"]["transform"]
-    assert (pressure["kind"], pressure["name"], pressure["sub"]) == ("input", "Formulas", "5 steps")
-    assert (pressure["file"], pressure["sheet"]) == ("APHA Livestock Data Feb 2026.xlsx", "Appendix 1 EIR2026_00630")
-    assert pressure["inputs"][0] == "Catchment Name" and "Pig Density Per SqKm" in pressure["inputs"]
-    assert [step["columns"] for step in pressure["steps"]] == [
-        ["catchment_id"], ["nitrogen_load"], ["phosphate_load"], ["nitrogen_and_phosphate_load"], ["pressure"],
+def test_the_model_has_the_workbooks_sheets():
+    model = diagram.model(load_schema())
+    books = {b["name"]: b for b in model["workbooks"]}
+    assert list(books) == ["catchment_data", "ea_facts"]
+    catchment_data = books["catchment_data"]
+    # Its blue sheets, in the order of the first table each fills (as the diagram's left column), then its typed-in
+    # tables (one orange card).
+    assert [i["sheet"] for i in catchment_data["inputs"]] == [
+        "Natural England habitats", "ESME", "Waterbody Lookup", "APHA livestock", "SAGIS source breakdown",
+        "SAGIS point vs diffuse", "Water UK plans",
     ]
-    assert pressure["steps"][3]["inputs"] == ["nitrogen_load", "phosphate_load"]  # columns worked out before
-    assert "Very High above 40,000" in pressure["steps"][-1]["text"] and "power_bi" not in pressure["steps"][-1]
-    assert tables["phosphate_point_diffuse"]["transform"]["sheet"] == "Phosphate Point vs Diffuse"  # its own sheet
-    # An importer's: what it downloads, and its steps.
-    rnags = tables["ea_rnags"]["transform"]
-    assert (rnags["kind"], rnags["name"], rnags["file"]) == ("api", "Reshaped", "The EA's rnags.csv for each management catchment")
-    assert "Swmi" in rnags["inputs"] and rnags["steps"][0]["text"].startswith("Downloads")
-    # An Excel table's: 1 to 1. One no data comes into: none.
-    assert tables["location_text"]["transform"]["name"] == "1 to 1"
-    assert tables["locations"]["transform"] is None
-    for t in tables.values():  # every table data comes into has one
-        assert (t["transform"] is not None) == (t["fill"] in {"api", "input", "excel"}), t["name"]
+    apha = catchment_data["inputs"][3]
+    assert (apha["working"], apha["fills"]) == (["APHA working"], ["livestock", "livestock_pressure"])
+    assert apha["holds"].startswith("APHA's livestock numbers")  # as its About sheet says
+    assert catchment_data["typed"] == ["river_status_text", "datasets", "intervention_types", "intervention_waterbodies",
+                                       "intervention_unit_costs", "location_text"]
+    assert catchment_data["new_file"][0].startswith("Open the file that was sent")
+    ea = books["ea_facts"]["inputs"]
+    assert [(i["sheet"], i["working"], i["fills"]) for i in ea] == [
+        ("EA classification facts", ["EA working", "EA measures", "EA scores working", "EA thresholds working"],
+         ["ea_scores", "ea_thresholds"]),
+    ]
+    assert books["ea_facts"]["typed"] == [] and books["ea_facts"]["downloaded"] == ["catchments"]
+
+    # Each table's sheet, which the diagram colours it by.
+    tables = {t["name"]: t for t in model["tables"]}
+    assert tables["livestock"]["sheet"] == {
+        "colour": "green", "name": "14 Livestock", "books": [{"name": "catchment_data", "title": "Catchment data"}],
+        "blue": "APHA livestock", "working": ["APHA working"],
+    }
+    assert (tables["river_status_text"]["sheet"]["colour"], tables["river_status_text"]["sheet"]["blue"]) == ("orange", None)
+    catchments = tables["catchments"]["sheet"]
+    assert (catchments["colour"], catchments["name"]) == ("grey", "1 Catchments")
+    assert [b["name"] for b in catchments["books"]] == ["catchment_data", "ea_facts"]  # in both
+    assert tables["phosphate_point_diffuse"]["sheet"]["name"] == "17 Phosphate Point or Diffuse"
+    assert tables["ea_thresholds"]["sheet"]["blue"] == "EA classification facts"
+    assert all(t["sheet"] for t in tables.values())  # every table on the page is on a sheet
 
 
-def test_each_downloaded_table_has_a_real_example():
-    """Copied from a download into diagram.yaml: rows coming in, a step or two done to them, and the rows going out."""
-    tables = {t["name"]: t for t in diagram.model(load_schema())["tables"]}
-    for t in tables.values():
-        if t["fill"] == "api":
-            example = t["transform"]["example"]
-            assert example["about"] and example["in"]["rows"] and example["out"]["rows"], t["name"]
-            assert any(step["example"] for step in t["transform"]["steps"]), t["name"]
-    pressure = tables["sewage_overflow_pressure"]["transform"]
-    assert pressure["example"]["in"]["columns"] == ["Site Name (WaSC operational)", "WFD Waterbody ID", "Total Duration"]
-    assert pressure["example"]["in"]["rows"][0][2] == "319:14:24"  # a time, not read as a number
-    assert pressure["example"]["out"] == {"columns": ["catchment_id", "year", "spill_hours", "pressure"],
-                                          "rows": [["GB108050014090", 2025, 480.72, "Medium"]]}
-    assert "319.24 + 15.92 + 143.86 + 1.7 + 0" in pressure["steps"][0]["example"]
-    assert pressure["steps"][-1]["example"] is None  # Replaces every row: nothing to show
+def test_a_schema_without_the_workbooks_tables_has_no_workbooks(tmp_path):
+    sections = tmp_path / "diagram.yaml"
+    sections.write_text(ONLY_DATA_TABLES_SECTION)
+    schema = build_schema({"tables": {"things": {"columns": {"id": {"type": "integer", "primary_key": True}}}}})
+    model = diagram.model(schema, diagram_file=sections)
+    assert model["workbooks"] == [] and model["tables"][0]["sheet"] is None
 
 
 def test_the_model_says_where_each_data_table_is_on_the_dashboards():
@@ -202,28 +191,16 @@ def test_a_mistake_in_diagram_yaml_is_reported(tmp_path):
     settings.write_text(ONLY_DATA_TABLES_SECTION + "filled: {catchments: {source: EA, url: 'javascript:alert(1)'}}\n")
     with pytest.raises(ValueError, match="should start with https://"):
         diagram.model(load_schema(), diagram_file=settings)
-    settings.write_text(ONLY_DATA_TABLES_SECTION + "filled: {catchments: {transformation: {Downloads: it}}}\n")
-    with pytest.raises(ValueError, match="a transformation that isn't a list of steps"):
+    settings.write_text(ONLY_DATA_TABLES_SECTION + "filled: {catchments: {transformation: [Downloads it.]}}\n")
+    with pytest.raises(ValueError, match="gives catchments transformation, which it doesn't use: only command, how, note"):
         diagram.model(load_schema(), diagram_file=settings)
     settings.write_text(ONLY_DATA_TABLES_SECTION + "filled: {locations: {how: command, worked_out: true}}\n")
     with pytest.raises(ValueError, match="gives locations worked_out: True, but it can only be true, for a table filled by an importer"):
-        diagram.model(load_schema(), diagram_file=settings)
-    settings.write_text(ONLY_DATA_TABLES_SECTION + "filled: {catchments: {transformation: [{step: Downloads it., eg: x}]}}\n")
-    with pytest.raises(ValueError, match="each a sentence, or `step` and its `example`"):
-        diagram.model(load_schema(), diagram_file=settings)
-    settings.write_text(ONLY_DATA_TABLES_SECTION + "filled: {catchments: {example: {in: [{WB_ID: X}], out: [{nope: X}]}}}\n")
-    with pytest.raises(ValueError, match="gives catchments an example with nope, which isn't one of its columns"):
-        diagram.model(load_schema(), diagram_file=settings)
-    settings.write_text(ONLY_DATA_TABLES_SECTION + "filled: {catchments: {example: {in: [{WB_ID: X}]}}}\n")
-    with pytest.raises(ValueError, match="gives catchments an example without `out`"):
         diagram.model(load_schema(), diagram_file=settings)
     for left_off, problem in [("[nope]", "should list tables in schema.yaml"), ("[livestock]", "has livestock, a data table")]:
         settings.write_text(ONLY_DATA_TABLES_SECTION + f"left_off: {left_off}\n")
         with pytest.raises(ValueError, match=problem):
             diagram.model(load_schema(), diagram_file=settings)
-    settings.write_text(ONLY_DATA_TABLES_SECTION + "filled: {catchments: {inputs: WB_NAME}}\n")
-    with pytest.raises(ValueError, match="inputs that aren't a list of column names"):
-        diagram.model(load_schema(), diagram_file=settings)
     settings.write_text(ONLY_DATA_TABLES_SECTION + "dashboard: {River Status: {Risk Levels: [esme_risk_levels, nope]}}\n")
     with pytest.raises(ValueError, match="gives River Status's Risk Levels panel the table nope, which isn't in schema.yaml"):
         diagram.model(load_schema(), diagram_file=settings)
@@ -281,6 +258,9 @@ def test_the_admin_page_is_the_diagram(app, client):
     # Few words: a link to the numbered screenshots, and no Power BI (the page's own words, or the model's).
     assert '<a href="/admin/screenshots">Numbered screenshots</a>' in page.text
     assert "split-title" not in page.text and "power bi" not in page.text.lower()
+    # A box for each workbook, above the diagram (what they say: test_workbook_upload.py), and no other uploads.
+    assert page.text.index('id="workbook-catchment_data"') < page.text.index('id="workbook-ea_facts"') < page.text.index('id="flow"')
+    assert 'href="#upload-' not in page.text  # each table's own upload, before the workbooks
 
 
 # --- The numbered screenshots of the dashboards ------------------------------------

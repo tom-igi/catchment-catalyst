@@ -1,15 +1,13 @@
-"""Importers: the code that fills the data tables, in three kinds.
+"""Importers: the code that fills the tables.
 
-- api/     tables filled from an outside service's API, e.g. catchments from
-           the EA's Catchment Data Explorer. One module per source.
-- inputs/  tables worked out from a source file uploaded as it came, in the
-           admin page, with the original Power BI dashboard's formulas, e.g.
-           Livestock and Livestock Pressure from APHA's livestock data. One
-           module per file; one file can fill several tables.
-- excel/   tables filled by uploading an Excel file in the table's own layout
-           (1 to 1), in the admin page, e.g. Location Text. One shared piece
-           of code for all of them: a new table only needs `filled_by: excel`
-           in schema.yaml. Source files use its comparing and replacing too.
+- api/       tables downloaded from an outside service's API, e.g. catchments from
+             the EA's Catchment Data Explorer. One module per source.
+- workbook/  every other table, from the two Excel workbooks uploaded in the admin
+             page: Catchment data, and EA classification facts. Each workbook has
+             the files we're sent (blue sheets), the formulas that work the tables
+             out from them (yellow and green), and the tables typed in (orange).
+- excel/     what both use: each table as an Excel file (its download), and
+             comparing a table's new rows with its rows now, then replacing them.
 
-schema.yaml says which kind fills each table (`filled_by: api`, `input` or `excel`).
+schema.yaml says which fills each table (`filled_by: api` or `workbook`).
 """

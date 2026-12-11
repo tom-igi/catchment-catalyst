@@ -7,15 +7,16 @@
 <meta name="robots" content="noindex, nofollow">
 <title>Your data · Catchment Catalyst</title>
 <style>
-  /* The admin page's home: a left-to-right flow diagram of every table, drawn from the model
-     below (made by diagram.py and app.py), with a details panel for each table, where it can be
-     downloaded. Each source file and each Excel table has its own source on the left, which
-     opens its upload. Between each source and its tables is its transformation: what's done to
-     the data on the way in (formulas for a source file, 1 to 1 for an Excel table), shown with
-     real data when it's clicked. Source files come first, then Excel tables, then downloads.
-     Each table's box has its number, as on the numbered screenshots of the dashboards. Words
-     are kept to a minimum. Above the diagram, the Publish box puts what's been approved on the
-     public dashboards. */
+  /* The admin page's home. At the top, the Publish box puts what's been approved on the public
+     dashboards, and each workbook has a box (made by app.py's _workbook_box): Download, Upload,
+     any upload waiting to be checked or with problems, and the earlier versions, to go back to.
+     Below them, a left-to-right flow diagram of every table, drawn from the model below (made
+     by diagram.py and app.py), with a details panel for each table, where it can be downloaded.
+     On the left are the workbooks' blue sheets (the files we're sent), each joined to the tables
+     worked out from it, and one orange card for the typed-in tables; then the downloads, whose
+     tables are grey sheets in the workbooks. The tables are coloured as their sheets are. Each
+     table's box has its number, as on the numbered screenshots of the dashboards. Words are kept
+     to a minimum. */
   :root {
     color-scheme: light dark;
     --bg: #f3f6f7;
@@ -25,10 +26,6 @@
     --border: #d9e2e5;
     --api: #0d6b77;
     --api-soft: #e3f1f3;
-    --excel: #1d6b36;
-    --excel-soft: #e6f4ea;
-    --input: #4b4a9e;
-    --input-soft: #ecebf8;
     --quiet: #5a6a71;
     --quiet-soft: #eef2f3;
     --catchment: #b0245a;
@@ -38,6 +35,17 @@
     --warn-soft: #fdf3dc;
     --bad: #b3261e;
     --bad-soft: #fce8e6;
+    /* The workbooks' sheet colours, as their tabs are in Excel */
+    --blue: #2f5597;
+    --blue-soft: #ddebf7;
+    --yellow: #7a5c00;
+    --yellow-soft: #fff2cc;
+    --green: #4e7a31;
+    --green-soft: #e2efda;
+    --orange: #b8530f;
+    --orange-soft: #fce4d6;
+    --grey: #595959;
+    --grey-soft: #ededed;
     --on-solid: #ffffff;
     --focus: #2563eb;
     --shadow: 0 1px 2px rgba(20, 40, 50, .06), 0 3px 10px rgba(20, 40, 50, .05);
@@ -53,10 +61,6 @@
       --border: #2a383e;
       --api: #5cc3ce;
       --api-soft: #163339;
-      --excel: #7fd497;
-      --excel-soft: #16301f;
-      --input: #aeadf2;
-      --input-soft: #23223d;
       --quiet: #9aabb2;
       --quiet-soft: #1f2a2f;
       --catchment: #ff8db4;
@@ -66,6 +70,16 @@
       --warn-soft: #33280f;
       --bad: #ff8a80;
       --bad-soft: #3a1a18;
+      --blue: #9dbcf5;
+      --blue-soft: #1b2741;
+      --yellow: #f0cf6a;
+      --yellow-soft: #33290d;
+      --green: #a3d483;
+      --green-soft: #1c2c15;
+      --orange: #f4a46e;
+      --orange-soft: #3a2415;
+      --grey: #b9c0c3;
+      --grey-soft: #252d31;
       --on-solid: #10171a;
       --focus: #93b4ff;
       --shadow: none;
@@ -75,9 +89,12 @@
 
   /* Each fill sets --f (strong) and --f-soft (tint) for whatever it's on. */
   .f-api { --f: var(--api); --f-soft: var(--api-soft); }
-  .f-excel { --f: var(--excel); --f-soft: var(--excel-soft); }
-  .f-input { --f: var(--input); --f-soft: var(--input-soft); }
   .f-command, .f-admin { --f: var(--quiet); --f-soft: var(--quiet-soft); }
+  .f-blue { --f: var(--blue); --f-soft: var(--blue-soft); }
+  .f-yellow { --f: var(--yellow); --f-soft: var(--yellow-soft); }
+  .f-green { --f: var(--green); --f-soft: var(--green-soft); }
+  .f-orange { --f: var(--orange); --f-soft: var(--orange-soft); }
+  .f-grey { --f: var(--grey); --f-soft: var(--grey-soft); }
 
   * { box-sizing: border-box; }
   html { -webkit-text-size-adjust: 100%; }
@@ -142,6 +159,56 @@
   .publish-button:hover { filter: brightness(1.08); }
   .publish-button:disabled { cursor: progress; opacity: .7; filter: none; }
 
+  /* A box for each workbook: what's in it, the last approved, Download and Upload, anything waiting, and the
+     earlier versions. Side by side when there's room. */
+  .books {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap: 20px;
+    max-width: 1220px; margin: 0 0 18px; align-items: start;
+  }
+  .book {
+    --f: var(--api); --f-soft: var(--api-soft);
+    padding: 14px 18px 16px; border: 1px solid var(--border); border-top: 4px solid var(--green); border-radius: 12px;
+    background: var(--card); box-shadow: var(--shadow); scroll-margin-top: 12px;
+  }
+  .book-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
+  .book h2 { margin: 0; font-size: 1.25rem; }
+  .book p { margin: 4px 0 0; font-size: .92rem; }
+  .book .book-summary { color: var(--muted); }
+  .book .book-last { margin-top: 10px; padding: 7px 10px; border-radius: 8px; background: var(--bg); }
+  .book > .message { margin: 10px 0 0; font-size: .92rem; }
+  .book .alert { margin: 12px 0 0; font-size: .92rem; }
+  .book .alert .btn { margin-top: 8px; }
+  .book .alert .note { font-size: .85rem; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 3px; margin: 0; padding: 0; list-style: none; }
+  .tab {
+    --f: var(--grey); --f-soft: var(--grey-soft);
+    display: inline-block; padding: 0 7px; border: 1px solid var(--f); border-bottom-width: 3px; border-radius: 3px 3px 0 0;
+    background: var(--f-soft); color: var(--f); font-size: .76rem; font-weight: 600; line-height: 1.5; white-space: nowrap;
+  }
+  button.tab { font: inherit; font-size: .8rem; font-weight: 650; cursor: pointer; }
+  button.tab:hover { filter: brightness(.96); text-decoration: underline; }
+  .tab-blue { --f: var(--blue); --f-soft: var(--blue-soft); }
+  .tab-yellow { --f: var(--yellow); --f-soft: var(--yellow-soft); }
+  .tab-green { --f: var(--green); --f-soft: var(--green-soft); }
+  .tab-orange { --f: var(--orange); --f-soft: var(--orange-soft); }
+  .tab-grey { --f: var(--grey); --f-soft: var(--grey-soft); }
+  .book-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-top: 12px; }
+  .book-action { margin: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 9px; }
+  .book-action p { margin: 6px 0 0; font-size: .85rem; color: var(--muted); }
+  .book-action .btn { margin-top: 0; }
+  .book-action .btn.disabled { background: var(--quiet-soft); color: var(--muted); cursor: not-allowed; filter: none; }
+  .pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .pick input[type=file] { flex: 1 1 160px; min-width: 0; font: inherit; font-size: .85rem; }
+  .pick .btn { padding: 7px 14px; }
+  .pick .btn:disabled { cursor: progress; opacity: .7; filter: none; }
+  .earlier { margin-top: 12px; font-size: .92rem; }
+  .earlier summary { color: var(--api); font-weight: 650; cursor: pointer; }
+  .earlier p { color: var(--muted); font-size: .85rem; }
+  .earlier table { width: 100%; margin-top: 8px; border-collapse: collapse; font-size: .85rem; }
+  .earlier th, .earlier td { padding: 5px 8px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+  .earlier th { font-weight: 650; }
+  .earlier .muted { color: var(--muted); }
+
   /* Input for AI, at the bottom: choose a waterbody, download its data as a text file (ai_input.py). */
   .ai-input {
     max-width: 760px; margin: 40px 0 0; padding: 14px 16px 16px; border: 1px solid var(--border); border-radius: 12px;
@@ -177,7 +244,6 @@
   }
   .src-action.ghost { background: var(--card); color: var(--f); box-shadow: inset 0 0 0 1.5px var(--f); font-weight: 650; }
   .src:hover .src-action { filter: brightness(1.08); }
-  .src-waiting { display: block; margin-top: 5px; font-size: .8rem; font-weight: 650; color: var(--warn); }
   .src-icon {
     flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%;
     background: var(--f); color: var(--on-solid);
@@ -191,27 +257,14 @@
   .group.quiet .src-eyebrow { color: var(--muted); font-weight: 600; }
   .group.quiet .src-name { font-size: .9rem; font-weight: 600; }
 
-  /* A source's transformation: what's done to its data on the way into its tables. Dashed
-     while it's 1 to 1 (nothing changes), as a step kept for later. */
-  .xf-step { position: relative; margin: 0 0 0 30px; padding: 8px 0 0 18px; border-left: 2px solid var(--f); }
-  .xf-step::before { content: ""; position: absolute; left: 0; top: calc(50% + 4px); width: 15px; border-top: 2px solid var(--f); }
-  .xf {
-    position: relative; z-index: 1; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 50px;
-    padding: 7px 10px 7px 7px; border: 1.5px solid var(--f); border-radius: 10px;
-    background: var(--card); text-align: left; cursor: pointer;
-    transition: opacity .15s, border-color .15s, box-shadow .15s;
-  }
-  .xf.same { border-style: dashed; background: var(--bg); }
-  .xf:hover { box-shadow: 0 0 0 1px var(--f); }
-  .xf.is-selected { box-shadow: 0 0 0 3px var(--f-soft), 0 0 0 4.5px var(--f); }
-  .xf-icon {
-    flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
-    background: var(--f-soft); color: var(--f);
-  }
-  .xf-text { display: block; min-width: 0; line-height: 1.25; }
-  .xf-eyebrow { display: block; font-size: .74rem; font-weight: 650; color: var(--f); }
-  .xf-name { display: block; font-weight: 650; font-size: .9rem; }
-  .xf-sub { display: block; font-size: .78rem; color: var(--muted); }
+  .src-sub { display: block; margin-top: 2px; font-size: .8rem; color: var(--muted); }
+
+  /* Above each workbook's sheets, and above the downloads: where they are */
+  .part-head { display: flex; align-items: center; gap: 10px; margin: 26px 0 12px; }
+  .part-head.first { margin-top: 4px; }
+  .part-head h3 { margin: 0; font-size: 1rem; }
+  .part-head h3 span { color: var(--muted); font-weight: 400; }
+  .part-head::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
   .tables {
     list-style: none; display: grid; gap: 8px;
     margin: 0 0 0 30px; padding: 8px 0 0 18px; border-left: 2px solid var(--f);
@@ -349,10 +402,10 @@
     .flow {
       display: grid;
       grid-template-columns:
-        minmax(180px, 1.2fr) minmax(20px, .12fr) minmax(124px, .75fr) minmax(20px, .12fr)
-        minmax(170px, 1.3fr) minmax(48px, .5fr) minmax(160px, 1fr) minmax(32px, .2fr) minmax(136px, .9fr);
-      max-width: 1500px;
-      row-gap: 22px;
+        minmax(180px, 1.15fr) minmax(40px, .35fr) minmax(170px, 1.2fr) minmax(48px, .55fr)
+        minmax(160px, 1fr) minmax(32px, .2fr) minmax(136px, .9fr);
+      max-width: 1320px;
+      row-gap: 20px;
       align-items: start;
       padding-bottom: 8px;
     }
@@ -361,38 +414,31 @@
     .col-head[data-col="2"] { grid-column: 3; }
     .col-head[data-col="3"] { grid-column: 5; }
     .col-head[data-col="4"] { grid-column: 7; }
-    .col-head[data-col="5"] { grid-column: 9; }
     .group { display: contents; }
     .src { grid-column: 1; grid-row: var(--row); align-self: center; }
-    .xf-step { grid-column: 3; grid-row: var(--row); align-self: center; margin: 0; padding: 0; border-left: 0; }
-    .xf-step::before { display: none; }
-    /* Each table beside its own transformation: the list spans the Transformation and Data tables
-       columns, and lines its boxes up with them. */
     .tables {
-      grid-column: 3 / 6; grid-row: var(--row); align-self: center;
-      grid-template-columns: subgrid; row-gap: 10px; column-gap: 0;
+      grid-column: 3; grid-row: var(--row); align-self: center; row-gap: 10px;
       margin: 0; padding: 0; border-left: 0;
     }
-    .tables > li { display: contents; }
-    .tables > li > .xf { grid-column: 1; align-self: center; }
-    .tables > li > .table-cell { grid-column: 3; }
     .tables > li::before, .tables > li:last-child::after { display: none; }
     .group.quiet .tables { margin-left: 0; }
+    .part-head { grid-column: 1 / 4; grid-row: var(--row); margin: 14px 0 -6px; }
+    .part-head.first { margin-top: 0; }
     .hub-col, .dash-col {
       grid-row: var(--span); align-self: stretch;
       display: grid; grid-template-rows: 1fr auto 1fr;
     }
-    .hub-col { grid-column: 7; }
-    .dash-col { grid-column: 9; }
+    .hub-col { grid-column: 5; }
+    .dash-col { grid-column: 7; }
     .hub-col > .hub, .dash-col > .dash-nodes { grid-row: 2; }
     .dash-col > .dash-end { grid-row: 3; align-self: start; }
     .dash-end > svg { margin: 6px 0; }
-    .house-head { grid-column: 1 / 6; grid-row: var(--row); margin: 18px 0 0; }
+    .house-head { grid-column: 1 / 4; grid-row: var(--row); margin: 18px 0 0; }
     .group.quiet .src { align-self: center; }
   }
   @media (min-width: 1200px) {
     main { padding: 28px 32px 104px; }
-    .flow { row-gap: 26px; }
+    .flow { row-gap: 22px; }
   }
 
   /* ------- Details panel ------- */
@@ -439,33 +485,12 @@
   .from ol { margin: 6px 0 0; padding-left: 22px; }
   .from ol li + li { margin-top: 5px; }
 
-  /* A transformation, with real data: what comes in, each step done to one waterbody's rows, what goes out. */
-  .panel.wide { width: min(960px, 100%); }
-  .stage { margin-top: 22px; }
-  .stage h3 { margin: 0 0 6px; }
-  .stage h3 .num { flex: none; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%;
-    background: var(--text); color: var(--card); font-size: .78rem; transform: translateY(-1px); }
-  .stage > p { margin: 0 0 8px; font-size: .92rem; }
-  .stage .muted { color: var(--muted); }
-  .mini-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
-  .mini-wrap:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
-  table.mini { border-collapse: collapse; font-size: .82rem; width: max-content; min-width: 100%; }
-  table.mini th, table.mini td { padding: 5px 9px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
-  table.mini th { background: var(--bg); font-weight: 650; white-space: nowrap; }
-  table.mini td { white-space: nowrap; }
-  table.mini td.long { white-space: normal; min-width: 200px; max-width: 300px; }
-  table.mini td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-  table.mini tr:last-child td { border-bottom: none; }
-  table.mini tr.ex td { background: var(--f-soft); }
-  table.mini .blank { color: var(--muted); }
-  .xf-steps { margin: 0; padding-left: 24px; }
-  .xf-steps > li + li { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
-  .xf-steps p { margin: 0; }
-  .eg { margin-top: 6px; padding: 6px 10px; border-radius: 6px; background: var(--card); font-size: .88rem;
-    border: 1px solid var(--border); overflow-wrap: anywhere; }
-  .eg-label { font-weight: 650; color: var(--f); margin-right: 6px; }
-  .eg-value { font-weight: 650; }
-  .eg-to { color: var(--muted); margin: 0 6px; }
+  .from .tab, .sheet-list .tab { vertical-align: 1px; }
+  .from .tab + .tab { margin-left: 3px; }
+  .sheet-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; }
+  .from .rows { color: var(--muted); font-size: .88rem; }
+  .new-file { margin: 6px 0 0; padding-left: 22px; font-size: .92rem; }
+  .new-file li + li { margin-top: 4px; }
   .cmd { display: flex; gap: 8px; align-items: stretch; margin-top: 8px; }
   .cmd code {
     flex: 1; min-width: 0; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border);
@@ -486,23 +511,6 @@
   button.btn { border: 0; cursor: pointer; font: inherit; font-weight: 700; }
   .btn.ghost { background: transparent; color: var(--f); box-shadow: inset 0 0 0 1.5px var(--f); }
 
-  /* Updating an Excel table */
-  .steps { list-style: none; margin: 0; padding: 0; counter-reset: step; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
-  .steps > li {
-    counter-increment: step; position: relative; padding: 12px 14px 14px 52px;
-    border: 1px solid var(--border); border-radius: 10px;
-  }
-  .steps > li::before {
-    content: counter(step); position: absolute; left: 14px; top: 11px; display: grid; place-items: center;
-    width: 26px; height: 26px; border-radius: 50%; background: var(--f); color: var(--on-solid); font-weight: 700; font-size: .85rem;
-  }
-  .step-name { display: block; font-weight: 700; line-height: 1.6; }
-  .steps p, .steps ul { margin: 4px 0 0; font-size: .92rem; }
-  .steps ul { padding-left: 18px; }
-  .steps li li + li { margin-top: 3px; }
-  .upload-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; }
-  .upload-form input[type=file] { font: inherit; font-size: .9rem; max-width: 100%; }
-  .upload-form .btn { margin-top: 0; }
   .alert { margin: 0 0 16px; padding: 12px 16px; border-radius: 10px; border: 1px solid; }
   .alert p { margin: 4px 0 0; }
   .alert ul { margin: 6px 0 0; padding-left: 20px; }
@@ -515,8 +523,8 @@
   .get .btn { margin-top: 0; }
   .get p { flex: 1 1 220px; margin: 0; font-size: .88rem; color: var(--muted); }
   .a-head { display: block; font-weight: 700; }
-  #panel-body > .alert:first-child, #panel-body > .message:first-child, #panel-body > .from:first-child,
-  #panel-body > .steps:first-child { margin-top: 14px; }  /* clear of the title's focus ring */
+  #panel-body > .alert:first-child, #panel-body > .message:first-child,
+  #panel-body > .from:first-child { margin-top: 14px; }  /* clear of the title's focus ring */
 
   .chip {
     display: inline-block; padding: 0 7px; border-radius: 6px; background: var(--quiet-soft); color: var(--text);
@@ -571,7 +579,6 @@
   .jumps { display: flex; flex-wrap: wrap; gap: 6px; }
   .link-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
   .link-row .via { font-size: .85rem; color: var(--muted); }
-  .none { color: var(--muted); font-size: .9rem; margin: 0; }
 
   @media (max-width: 640px) {
     .panel-bar { padding: 12px 16px 10px; }
@@ -627,6 +634,100 @@
     <a href="/admin/screenshots">Numbered screenshots</a>
   </p>
 
+  {% set books = workbooks | default([]) %}
+  {% if books %}
+  <div class="books">
+    {% for book in books %}
+    <section class="book" id="workbook-{{ book.name }}" aria-labelledby="book-{{ book.name }}">
+      <div class="book-top">
+        <h2 id="book-{{ book.name }}">{{ book.title }}</h2>
+        <ul class="tabs" aria-label="Its sheets">
+          {%- for colour, n in book.colours.items() if n %}<li class="tab tab-{{ colour }}">{{ n }} {{ colour }}</li>{% endfor -%}
+        </ul>
+      </div>
+      <p class="book-summary">{{ book.summary }}</p>
+      <p class="book-last">
+        {%- if book.master -%}
+        Last approved: <a href="{{ book.master.url }}"><strong>upload {{ book.master.id }}</strong></a>, {{ book.master.file }}, by {{ book.master.who }}, {{ book.master.when }}
+        {%- else -%}
+        None approved yet.
+        {%- endif -%}
+      </p>
+      <div class="book-actions">
+        <div class="book-action">
+          {% if book.missing %}
+          <span class="btn disabled" aria-disabled="true">Download</span>
+          <p>Not here. The first is made from the files uploaded here on their own before the workbooks, and
+            {{ book.missing | and_list }} never {{ "was" if book.missing | length == 1 else "were" }}. Upload a {{ book.title }} workbook instead.</p>
+          {% else %}
+          <a class="btn" href="{{ book.download_url }}">Download</a>
+          {% if book.master %}
+          <p>The last approved workbook ({{ book.master.size }}), with today's downloaded data in its grey sheets. Make your changes in that.</p>
+          {% else %}
+          <p>The first workbook, made from the files uploaded here on their own before the workbooks, with today's downloaded data. Make your changes in that.</p>
+          {% endif %}
+          {% endif %}
+        </div>
+        <form class="book-action upload-book" method="post" action="{{ book.upload_url }}" enctype="multipart/form-data">
+          <div class="pick">
+            <input type="file" name="file" required accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                   aria-label="The {{ book.title }} workbook to upload">
+            <button class="btn ghost">Upload</button>
+          </div>
+          <p>Saved in Excel. You'll see what it changes before anything does.</p>
+        </form>
+      </div>
+      {% if book.problems %}{% set p = book.problems %}
+      <div class="alert problems" role="alert">
+        <strong class="a-head">{{ p.file or "The file" }} can't be used</strong>
+        <p>Nothing has been changed. Put {{ "these" if p["items"] | length + p.more > 1 else "this" }} right in Excel, save the workbook and upload it again:</p>
+        <ul>{% for item in p["items"] %}<li>{{ item }}</li>{% endfor %}</ul>
+        {% if p.more %}<p>…and {{ p.more }} more.</p>{% endif %}
+      </div>
+      {% endif %}
+      {% if book.out_of_date %}{% set o = book.out_of_date %}
+      <div class="alert waiting">
+        <strong class="a-head">{{ o.file }} needs today's downloaded data</strong>
+        <p>Downloaded data its formulas use has changed since it was downloaded (an import has been run), so some of its figures may be out of date. <a href="{{ o.url }}">What's changed</a></p>
+        <a class="btn" href="{{ o.refilled_url }}">Get this file with today's downloaded data</a>
+        <p class="note">Open it in Excel, save it and upload it again. Nothing you typed is lost.</p>
+      </div>
+      {% endif %}
+      {% for w in book.waiting %}
+      <div class="alert waiting">
+        <strong class="a-head">Waiting to be checked</strong>
+        <p>{{ w.file }}, uploaded by {{ w.who }}, {{ w.when }}. {% if w.changes %}It changes {{ w.changes | and_list }}.{% else %}It doesn't change any table.{% endif %}</p>
+        <a class="btn" href="{{ w.url }}">Check the changes →</a>
+      </div>
+      {% endfor %}
+      {% if book.earlier %}
+      <details class="earlier">
+        <summary>Earlier versions ({{ book.earlier | length + book.more_earlier }})</summary>
+        {% if book.earlier | length > 1 %}
+        <p>Put it back gives you that version with today's downloaded data. Open it in Excel, save it and upload it: its preview shows what going back changes.</p>
+        {% endif %}
+        <table>
+          <thead><tr><th>Upload</th><th>File</th><th>Approved</th><th>Changed</th><th></th></tr></thead>
+          <tbody>
+            {% for e in book.earlier %}
+            <tr>
+              <td><a href="{{ e.url }}">{{ e.id }}</a></td>
+              <td><a href="{{ e.file_url }}">{{ e.file }}</a></td>
+              <td>{{ e.when }}, {{ e.who }}</td>
+              <td>{{ e.changed | rows if e.changed else "none" }}</td>
+              <td>{% if e.put_back_url %}<a href="{{ e.put_back_url }}">Put it back</a>{% else %}<span class="muted">The one you download</span>{% endif %}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% if book.more_earlier %}<p>And {{ book.more_earlier }} older.</p>{% endif %}
+      </details>
+      {% endif %}
+    </section>
+    {% endfor %}
+  </div>
+  {% endif %}
+
   <section class="flow" id="flow" aria-labelledby="flow-title">
     <h2 class="visually-hidden" id="flow-title">The tables, from where their data comes from to the dashboards</h2>
   </section>
@@ -680,19 +781,25 @@
 
 const FILLS = {
   api: { word: "Downloaded", long: "API", icon: "cloud" },
-  input: { word: "Source file", long: "Source file", icon: "file" },
-  excel: { word: "Excel upload", long: "Excel", icon: "sheet", tag: "Excel" },
+  workbook: { word: "Workbook", long: "A workbook", icon: "sheet" },
   command: { word: "Database command", long: "Changed with a database command", icon: "terminal" },
   admin: { word: "Admin page", long: "Kept by the admin page", icon: "window" },
+  // The workbooks' cards on the left: a blue sheet (a file we're sent), and the typed-in (orange) sheets.
+  blue: { word: "Blue sheet", long: "Blue sheet", icon: "file" },
+  orange: { word: "Typed in", long: "Orange sheets", icon: "pencil" },
 };
-const QUIET = { command: true, admin: true };  // housekeeping: no data comes in, so no transformation
-// "#catchments" opens a table's details, "#from-catchments" where its data comes from (for an
-// Excel table, "#upload-ea_scores", its upload; for a source file, "#upload-apha_livestock") and
-// "#transform-catchments" what's done to the data on the way in. Names can't have a "-".
-const FROM_HASH = "from-", UPLOAD_HASH = "upload-", TRANSFORM_HASH = "transform-";
-const HASH_VIEWS = [[FROM_HASH, "source"], [UPLOAD_HASH, "source"], [TRANSFORM_HASH, "transform"]];
-const canUpload = t => fillOf(t) === "excel" && !!t.update;
+const SHEET_ICONS = { green: "sheet", orange: "pencil", grey: "cloud" };  // a table's, by its sheet's colour
+const QUIET = { command: true, admin: true };  // housekeeping: no data comes in
+// "#catchments" opens a table's details, "#from-catchments" where its data comes from (its blue sheet,
+// the typed-in sheets or its download) and "#workbook-catchment_data" goes to a workbook's box.
+// ("#transform-catchments" was a table's transformation, and "#upload-river_status_text" its own upload,
+// before the workbooks: now each opens its details.) Names can't have a "-".
+const FROM_HASH = "from-", WORKBOOK_HASH = "workbook-";
+const HASH_VIEWS = [[FROM_HASH, "source"], ["upload-", "table"], ["transform-", "table"]];
 const fillOf = t => (FILLS[t.fill] ? t.fill : "command");
+// A table's colour: its sheet's in the workbooks (green, orange or grey), or its fill's if it's housekeeping.
+const colourOf = t => (t.sheet && !QUIET[fillOf(t)] ? t.sheet.colour : fillOf(t));
+const tableIcon = t => SHEET_ICONS[colourOf(t)] || FILLS[fillOf(t)].icon;
 
 const ICONS = {
   cloud: "M12 13v8M8 17l4 4 4-4M4.39 15.27A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.44 8.28",
@@ -710,8 +817,7 @@ const ICONS = {
   upload: "M12 15V3M7 8l5-5 5 5M5 21h14",
   key: "M10.5 13.5a4 4 0 1 1-5.66 5.66 4 4 0 0 1 5.66-5.66zM10.5 13.5 19 5M15.5 8.5l2.5 2.5M18 6l2 2",
   link: "M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71",
-  same: "M5 9h14M5 15h14",
-  reshape: "M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5",
+  pencil: "M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z",
 };
 
 /* ---------- Small helpers (all model text goes in with textContent) ---------- */
@@ -753,10 +859,6 @@ function link(cls, url, text) {
   if (isLocal(url)) a.setAttribute("href", url);
   return a;
 }
-function waitingUploads(t) {  // a table's, or a source file's
-  const recent = t.update && Array.isArray(t.update.recent) ? t.update.recent : [];
-  return recent.filter(r => r.status === "preview");
-}
 function columnOf(t, name) { return (t.columns || []).find(c => c.name === name) || null; }
 function columnLabel(t, name) { const c = columnOf(t, name); return c ? (c.label || c.name) : name; }
 function columnLetters(i) {
@@ -785,59 +887,67 @@ function makePlan(model) {
   const onDash = new Set(dash.map(t => t.name));
 
   // Every other table is in a row starting from where its data comes from (its "source"), which
-  // opens how it's updated. Tables downloaded by the same command share a source, as do tables
-  // worked out from the same source file; every other table has its own. The hub's source is on
-  // the left too, joined to the hub by a line.
-  const inputs = new Map(((model && model.inputs) || []).filter(i => i && typeof i.name === "string").map(i => [i.name, i]));
+  // opens it. First the workbooks: each blue sheet, with the tables worked out from it, then one
+  // orange card for its typed-in tables. Then the downloads: tables downloaded by the same command
+  // share a source. Any other table has its own. The hub's source is on the left too, joined to the
+  // hub by a line.
   const groups = [];
   const sources = new Map();  // table name -> its group
-  for (const t of tables) {
-    if (onDash.has(t.name)) continue;
-    const fill = fillOf(t);
-    const key = fill === "api" && t.command ? "command|" + t.command
-      : fill === "input" && inputs.has(t.input) ? "input|" + t.input : "table|" + t.name;
-    let g = groups.find(x => x.key === key);
-    if (!g) {
-      const n = groups.length, quiet = !!QUIET[fill];
-      g = { key, id: "src:g" + n, order: n, fill, quiet,
-            source: fill === "api" ? (t.source || null) : null,
-            input: fill === "input" ? (inputs.get(t.input) || null) : null,
-            members: [], tables: [], feedsHub: false };
-      groups.push(g);
-    }
+  const addGroup = (key, fill, part, extra) => {
+    const g = Object.assign({ key, id: "src:g" + groups.length, order: groups.length, fill, part, quiet: !!QUIET[fill],
+                              members: [], tables: [], feedsHub: false }, extra || {});
+    groups.push(g);
+    return g;
+  };
+  const place = (g, t) => {
+    if (!t || onDash.has(t.name) || sources.has(t.name)) return;
     g.members.push(t);  // every table it fills
     if (t === hub) g.feedsHub = true;
     else g.tables.push(t);  // the ones in the column next to it
     sources.set(t.name, g);
+  };
+  for (const book of ((model && model.workbooks) || []).filter(b => b && typeof b.name === "string")) {
+    for (const sheet of book.inputs || []) {
+      const g = addGroup("blue|" + book.name + "|" + sheet.sheet, "blue", "book:" + book.name, { book, sheet });
+      for (const name of sheet.fills || []) place(g, byName.get(name));
+    }
+    const typed = addGroup("orange|" + book.name, "orange", "book:" + book.name, { book });
+    for (const name of book.typed || []) place(typed, byName.get(name));
   }
+  for (const t of tables) {
+    if (onDash.has(t.name) || sources.has(t.name)) continue;
+    const fill = fillOf(t);
+    const key = fill === "api" && t.command ? "command|" + t.command : "table|" + t.name;
+    const g = groups.find(x => x.key === key) ||
+      addGroup(key, fill, fill === "api" ? "downloaded" : "other", { source: fill === "api" ? (t.source || null) : null });
+    place(g, t);
+  }
+  const used = groups.filter(g => g.members.length);
   const hubGroup = hub ? sources.get(hub.name) : null;
-  // Source files first, then Excel uploads, then downloads (the hub's first among them, so its line is short).
-  const rank = g => ({ input: 0, excel: 1, api: 2, command: 3 }[g.fill] ?? 4) * 2 + (g === hubGroup ? 0 : 1);
-  groups.sort((a, b) => rank(a) - rank(b) || a.order - b.order);
-  const main = groups.filter(g => !g.quiet);
-  const house = groups.filter(g => g.quiet);
-  main.forEach((g, i) => { g.row = 2 + i; });
-  const houseRow = 2 + main.length;
+  // The workbooks first, then downloads (the hub's first among them, so its line is short), then anything else.
+  const rank = g => (g.part.startsWith("book:") ? 0 : g.part === "downloaded" ? 1 : 2) * 2 + (g === hubGroup ? 0 : 1);
+  used.sort((a, b) => rank(a) - rank(b) || a.order - b.order);
+  const main = used.filter(g => !g.quiet);
+  const house = used.filter(g => g.quiet);
+  // A row for each source, with a heading above each workbook's and above the downloads.
+  const parts = [];
+  let row = 2;
+  for (const g of main) {
+    if (g.part !== (parts.length ? parts[parts.length - 1].part : null) && g.part !== "other") {
+      parts.push({ part: g.part, book: g.book || null, row: row++ });
+    }
+    g.row = row++;
+  }
+  const houseRow = row;
   house.forEach((g, i) => { g.row = houseRow + 1 + i; });
 
-  // Lines: source -> transformation -> table (or hub), table -> hub (by ID), dashboard table -> hub,
-  // and faint others. Housekeeping has no transformation, so its lines go straight to the table.
+  // Lines: source -> table (or hub), table -> hub (by ID), dashboard table -> hub, and faint others.
   const wires = [];
   const addWire = (type, a, b, extra) => { wires.push(Object.assign({ id: "w" + wires.length, type, a, b }, extra || {})); };
-  // Each table has its own transformation, between its source and it (housekeeping has none).
-  const xfOf = t => (t && t.transform && !QUIET[fillOf(t)] ? "xf:" + t.name : null);
-  for (const g of groups) {
-    for (const t of g.tables) {
-      const xf = xfOf(t);
-      if (xf) addWire("src", g.id, xf, { fill: g.fill });
-      addWire("src", xf || g.id, "tbl:" + t.name, { fill: g.fill });
-    }
+  for (const g of used) {
+    for (const t of g.tables) addWire("src", g.id, "tbl:" + t.name, { fill: g.fill });
   }
-  if (hubGroup) {
-    const xf = xfOf(hub);
-    if (xf) addWire("src", hubGroup.id, xf, { fill: hubGroup.fill });
-    addWire("bridge", xf || hubGroup.id, "tbl:" + hub.name, { fill: hubGroup.fill });
-  }
+  if (hubGroup) addWire("bridge", hubGroup.id, "tbl:" + hub.name, { fill: hubGroup.fill });
   const seen = new Set();
   const hubLabels = new Map();
   const dashLabels = new Map();
@@ -862,18 +972,18 @@ function makePlan(model) {
   if (hub && !hubLabel) hubLabel = hubIdColumn ? (hubIdColumn.label || hubIdColumn.name) : "ID";
 
   return {
-    tables, byName, links, hub, dash, groups, main, house, houseRow, wires, hubGroup, sources, inputs, xfOf,
+    tables, byName, links, hub, dash, groups: used, main, house, houseRow, parts, wires, hubGroup, sources,
     hubLabel, dashLabels,
-    span: "2 / span " + Math.max(1, main.length),
+    span: "2 / " + Math.max(3, houseRow),
   };
 }
 
-// Which nodes and lines light up for a key ("tbl:name", "src:g0", or a table's transformation, "xf:name").
+// Which nodes and lines light up for a key ("tbl:name", or a source, "src:g0").
 function relations(plan, key) {
   const nodes = new Set([key]);
   const wires = new Set();
   const touching = n => plan.wires.filter(w => w.a === n || w.b === n);
-  const feeds = w => w.type === "src" || w.type === "bridge";  // source -> transformation -> table
+  const feeds = w => w.type === "src" || w.type === "bridge";  // source -> table
   const add = w => { wires.add(w.id); nodes.add(w.a); nodes.add(w.b); };
   // Along the feed: back to where the data comes from (`up`), or on to the tables it fills.
   const follow = (from, up) => {
@@ -892,7 +1002,7 @@ function relations(plan, key) {
     for (const w of touching(key)) add(w);
     follow(key, true);
   } else {
-    // A source or its transformation: everything it fills, and those tables' links to the hub.
+    // A source: everything it fills, and those tables' links to the hub.
     follow(key, true);
     follow(key, false);
     for (const n of Array.from(nodes)) {
@@ -978,9 +1088,6 @@ function start() {
   let model;
   try { model = JSON.parse(document.getElementById("model").textContent); } catch (e) { model = { tables: [], links: [], sections: [] }; }
   const plan = makePlan(model);
-  // An upload's problems: for an Excel table, or a source file (by its name).
-  const problems = model.problems && (plan.byName.has(model.problems.uploaded_to) || plan.inputs.has(model.problems.uploaded_to))
-    ? model.problems : null;
   const $ = id => document.getElementById(id);
   const flow = $("flow");
   const panel = $("panel"), panelBadge = $("panel-badge"), panelTitle = $("panel-title"), panelBody = $("panel-body");
@@ -991,18 +1098,17 @@ function start() {
   const anchors = new Map();   // key -> element the lines are measured from
   const wireEls = new Map();   // wire id -> { g, path }
   // `current` is the open panel: { name, view }, where view is "table" for the table's details,
-  // "source" for where its data comes from (its source on the left) and "transform" for what's
-  // done to the data on the way in (its transformation).
+  // and "source" for where its data comes from (its source on the left).
   let hoverKey = null, focusKey = null, current = null, opener = null;
 
   /* Diagram */
   const svg = svgEl("svg", { class: "wires wide-only", "aria-hidden": "true", focusable: "false" });
   flow.appendChild(svg);
 
-  // Every column after the transformation is tables, so the headings say so.
-  const heads = [["1", "Where the data comes from"], ["2", "Transformation"], ["3", "Data tables"]];
-  if (plan.hub) heads.push(["4", titleOf(plan.hub) + " table"]);
-  if (plan.dash.length) heads.push(["5", plan.dash.length === 1 ? titleOf(plan.dash[0]) + " table" : "Dashboard tables"]);
+  // Every column after the first is tables, so the headings say so.
+  const heads = [["1", "Where the data comes from"], ["2", "Data tables"]];
+  if (plan.hub) heads.push(["3", titleOf(plan.hub) + " table"]);
+  if (plan.dash.length) heads.push(["4", plan.dash.length === 1 ? titleOf(plan.dash[0]) + " table" : "Dashboard tables"]);
   for (const [n, text] of heads) {
     const h = el("div", "col-head wide-only");
     h.dataset.col = n;
@@ -1010,7 +1116,12 @@ function start() {
     h.append(el("span", "num", n), el("span", "col-text", text));
     flow.appendChild(h);
   }
-  for (const g of plan.main) flow.appendChild(groupEl(g));
+  const partAt = new Map(plan.parts.map(p => [p.row, p]));
+  for (const g of plan.main) {
+    const part = partAt.get(g.row - 1);
+    if (part) flow.appendChild(partHead(part, part === plan.parts[0]));
+    flow.appendChild(groupEl(g));
+  }
 
   if (plan.hub) {
     const col = el("div", "hub-col");
@@ -1058,6 +1169,21 @@ function start() {
     wireEls.set(w.id, { g, path });
   }
 
+  // The heading above a workbook's sheets, or above the downloads.
+  function partHead(p, first) {
+    const h = el("div", "part-head" + (first ? " first" : ""));
+    h.style.setProperty("--row", String(p.row));
+    const h3 = el("h3");
+    if (p.book) {
+      h3.append(document.createTextNode("In the "), link(null, "#" + WORKBOOK_HASH + p.book.name, p.book.title),
+                document.createTextNode(" workbook"));
+    } else {
+      h3.append(document.createTextNode("Downloaded by the importers "), el("span", null, "(grey sheets in the workbooks)"));
+    }
+    h.appendChild(h3);
+    return h;
+  }
+
   function groupEl(g) {
     const wrap = el("div", "group f-" + g.fill + (g.quiet ? " quiet" : ""));
     wrap.style.setProperty("--row", String(g.row));
@@ -1072,18 +1198,12 @@ function start() {
     head.appendChild(el("span", "src-eyebrow", words.eyebrow));
     tx.appendChild(head);
     if (words.name) tx.appendChild(el("span", "src-name", words.name));
+    if (words.sub) tx.appendChild(el("span", "src-sub", words.sub));
     b.append(ic, tx);
-    // Each source opens how its tables are updated: for an Excel table or a source file, that's
-    // where it's uploaded.
+    // Each source opens where its tables' data comes from: for a download, how to update it.
     const first = g.members[0];
     const names = joinWords(g.members.map(titleOf));
-    if (canUpload(first) || g.input) {
-      const action = el("span", "src-action");
-      action.append(icon("upload", 15), el("span", null, g.input ? "Upload file" : "Upload data"));
-      head.appendChild(action);
-      const waiting = waitingUploads(g.input || first).length;
-      if (waiting) tx.appendChild(el("span", "src-waiting", waiting + (waiting === 1 ? " upload" : " uploads") + " to approve"));
-    } else if (g.fill === "api") {
+    if (g.fill === "api") {
       const action = el("span", "src-action ghost");
       action.append(icon("terminal", 15), el("span", null, "How to update"));
       head.appendChild(action);
@@ -1095,17 +1215,11 @@ function start() {
     nodeEls.set(g.id, b);
     anchors.set(g.id, b);
     wrap.appendChild(b);
-    if (g.feedsHub && plan.xfOf(plan.hub)) {  // the hub is further along, so its transformation is beside its source
-      const step = el("div", "xf-step");
-      step.appendChild(transformEl(plan.hub));
-      wrap.appendChild(step);
-    }
 
     const ul = el("ul", "tables");
     ul.setAttribute("role", "list");
     for (const t of g.tables) {
       const li = el("li");
-      if (plan.xfOf(t)) li.appendChild(transformEl(t));
       const cell = el("div", "table-cell");
       cell.appendChild(tableNode(t));
       li.appendChild(cell);
@@ -1122,32 +1236,10 @@ function start() {
     return wrap;
   }
 
-  // A table's transformation: its inputs and the steps that turn them into its columns (a source
-  // file's are its formulas; an Excel table's is 1 to 1).
-  function transformEl(t) {
-    const x = t.transform, key = plan.xfOf(t), same = x.kind === "excel";
-    const b = el("button", "xf f-" + fillOf(t) + (same ? " same" : ""));
-    b.type = "button";
-    b.dataset.node = key;
-    const ic = el("span", "xf-icon");
-    ic.appendChild(icon(same ? "same" : "reshape", 16));
-    const tx = el("span", "xf-text");
-    const eyebrow = el("span", "xf-eyebrow narrow-only", "Transformation");  // the column's heading says so on wide screens
-    eyebrow.setAttribute("aria-hidden", "true");
-    tx.append(el("span", "visually-hidden", "Transformation: "), eyebrow, el("span", "xf-name", x.name), el("span", "xf-sub", x.sub));
-    b.append(ic, tx, el("span", "visually-hidden", " (into " + titleOf(t) + ")"));
-    b.setAttribute("aria-haspopup", "dialog");
-    b.addEventListener("click", () => openPanel(t.name, "transform", b));
-    hoverable(b, key);
-    nodeEls.set(key, b);
-    anchors.set(key, b);
-    return b;
-  }
-
   function groupWords(g) {
+    if (g.fill === "blue") return { eyebrow: FILLS.blue.long, name: g.sheet.sheet };
+    if (g.fill === "orange") return { eyebrow: FILLS.orange.long, name: "Typed in", sub: "Each table is its own sheet, typed in" };
     if (g.fill === "api") return { eyebrow: FILLS.api.long, name: g.source || "A website" };
-    if (g.fill === "excel") return { eyebrow: FILLS.excel.long, name: "" };
-    if (g.fill === "input") return { eyebrow: FILLS.input.long, name: g.input ? g.input.title : "A file" };
     if (g.fill === "admin") return { eyebrow: "Housekeeping", name: "The admin page" };
     return { eyebrow: "Housekeeping", name: "A database command" };
   }
@@ -1156,16 +1248,16 @@ function start() {
     const f = fillOf(t);
     const m = el("span", "node-meta");
     const fw = el("span", "fw");
-    // What it holds (where it comes from is in the column on its left, and its icon), e.g. Worked out.
+    // What it holds (where it comes from is in the column on its left, and its colour), e.g. Worked out.
     const holds = (model.holds || []).find(h => h.key === t.holds);
-    fw.append(icon(FILLS[f].icon, 14), document.createTextNode(holds ? holds.label : FILLS[f].word));
+    fw.append(icon(tableIcon(t), 14), document.createTextNode(holds ? holds.label : FILLS[f].word));
     m.appendChild(fw);
     if (t.rows != null) { m.appendChild(el("span", null, "·")); m.appendChild(el("span", null, rowsText(t.rows))); }
     return m;
   }
 
   function nodeButton(t, extraClass) {
-    const b = el("button", "node f-" + fillOf(t) + (extraClass ? " " + extraClass : ""));
+    const b = el("button", "node f-" + colourOf(t) + (extraClass ? " " + extraClass : ""));
     b.type = "button";
     b.dataset.node = "tbl:" + t.name;
     if (Number.isInteger(t.number)) {  // as on the numbered screenshots of the dashboards
@@ -1183,7 +1275,7 @@ function start() {
   function tableNode(t) {
     const b = nodeButton(t);
     const ic = el("span", "node-icon");
-    ic.appendChild(icon(FILLS[fillOf(t)].icon, 18));
+    ic.appendChild(icon(tableIcon(t), 18));
     const tx = el("span", "node-text");
     tx.append(el("span", "node-title", titleOf(t)), metaEl(t));
     b.append(ic, tx);
@@ -1206,7 +1298,7 @@ function start() {
     const b = nodeButton(t, "dash");
     const top = el("span", "node-top");
     const ic = el("span", "node-icon");
-    ic.appendChild(icon(FILLS[fillOf(t)].icon, 18));
+    ic.appendChild(icon(tableIcon(t), 18));
     top.append(ic, el("span", "node-title", titleOf(t)));
     const port = el("span", "port", plan.dashLabels.get(t.name) || plan.hubLabel);
     anchors.set("port:tbl:" + t.name, port);
@@ -1240,10 +1332,9 @@ function start() {
     elm.addEventListener("blur", () => { if (focusKey === key) { focusKey = null; trace(); } });
   }
 
-  // The diagram's key for the open panel: the table, its source or its transformation.
+  // The diagram's key for the open panel: the table, or its source.
   function currentKey() {
     if (!current) return null;
-    if (current.view === "transform") return plan.xfOf(plan.byName.get(current.name)) || "tbl:" + current.name;
     const g = current.view === "source" ? plan.sources.get(current.name) : null;
     return g ? g.id : "tbl:" + current.name;
   }
@@ -1295,24 +1386,16 @@ function start() {
   if (wideQuery.addEventListener) wideQuery.addEventListener("change", queueDraw);
   queueDraw();
 
-  /* Details panel: a table's details ("table"), where its data comes from ("source"; for an Excel
-     table, its upload), or what's done to it on the way in ("transform") */
+  /* Details panel: a table's details ("table"), or where its data comes from ("source") */
   function openPanel(name, view, from, instant) {
-    if (!plan.byName.has(name) && plan.inputs.has(name)) {  // a source file: its first table's source
-      name = (plan.groups.find(x => x.input && x.input.name === name) || { members: [{}] }).members[0].name;
-    }
     const t = plan.byName.get(name);
     if (!t) return;
     const g = plan.sources.get(name);
-    if (view === "transform" ? !plan.xfOf(t) : (view !== "source" || !g)) view = "table";
+    if (view === "source" && !g) view = "table";
     if (!current) opener = from || document.activeElement;
     current = { name, view };
-    panel.classList.toggle("wide", view === "transform");  // room for its example tables
-    if (view === "table") renderDetails(t);
-    else if (view === "transform") renderTransform(t);
-    else if (g.input) renderInputUpload(g);
-    else if (canUpload(t)) renderUpload(t, t.update);
-    else renderSource(g);
+    if (view === "source") renderSource(g);
+    else renderDetails(t);
     if (instant) {
       panel.classList.add("instant");
       requestAnimationFrame(() => requestAnimationFrame(() => panel.classList.remove("instant")));
@@ -1320,25 +1403,26 @@ function start() {
     panel.classList.add("open");
     document.body.classList.toggle("panel-open-narrow", !wideQuery.matches);
     panel.scrollTop = 0;
-    const prefix = view === "transform" ? TRANSFORM_HASH : view === "source" ? (canUpload(t) || g.input ? UPLOAD_HASH : FROM_HASH) : "";
-    const hash = "#" + prefix + encodeURIComponent(view === "source" && g.input ? g.input.name : name);
+    const prefix = view === "source" ? FROM_HASH : "";
+    const hash = "#" + prefix + encodeURIComponent(name);
     if (location.hash !== hash) history.replaceState(null, "", hash);
     trace();
     panelTitle.focus({ preventScroll: true });
   }
 
-  function closePanel() {
+  // `keepHash`: when going to a workbook's box, from a link in the panel.
+  function closePanel(keepHash) {
     if (!current) return;
     const key = currentKey();
     current = null;
     panel.classList.remove("open");
     document.body.classList.remove("panel-open-narrow");
-    history.replaceState(null, "", location.pathname + location.search);
+    if (keepHash !== true) history.replaceState(null, "", location.pathname + location.search);
     const node = nodeEls.get(key);
     const back = node || (opener && document.body.contains(opener) ? opener : null);
     opener = null;
     trace();
-    if (back) back.focus({ preventScroll: false });
+    if (back && keepHash !== true) back.focus({ preventScroll: false });
   }
 
   closeBtn.addEventListener("click", closePanel);
@@ -1348,13 +1432,15 @@ function start() {
   });
   window.addEventListener("hashchange", () => {
     const want = fromHash();
-    if (want && (plan.byName.has(want.name) || plan.inputs.has(want.name))) openPanel(want.name, want.view);
+    if (want && want.workbook) closePanel(true);  // the browser goes to the box
+    else if (want && plan.byName.has(want.name)) openPanel(want.name, want.view);
     else if (!want) closePanel();
   });
   function fromHash() {
     let raw = location.hash.replace(/^#/, "");
     try { raw = decodeURIComponent(raw); } catch (e) { /* use it as it is */ }
     if (!raw) return null;
+    if (raw.startsWith(WORKBOOK_HASH)) return { workbook: raw.slice(WORKBOOK_HASH.length) };
     for (const [prefix, view] of HASH_VIEWS) {
       if (raw.startsWith(prefix)) return { name: raw.slice(prefix.length), view };
     }
@@ -1362,10 +1448,10 @@ function start() {
   }
 
   function jumpButton(t) {
-    const b = el("button", "jump f-" + fillOf(t));
+    const b = el("button", "jump f-" + colourOf(t));
     b.type = "button";
     const ic = el("span", "j-icon");
-    ic.appendChild(icon(FILLS[fillOf(t)].icon, 16));
+    ic.appendChild(icon(tableIcon(t), 16));
     b.append(ic, el("span", null, titleOf(t)));
     b.addEventListener("click", () => openPanel(t.name, "table"));
     return b;
@@ -1380,10 +1466,36 @@ function start() {
     return badge;
   }
 
-  // A table: what it is, its download and its columns. Where its data comes from is on its source.
+  // A sheet's tab, as in Excel: e.g. the green 14 Livestock. With `open`, a button that opens a table's panel.
+  function tab(colour, text, open) {
+    const t = el(open ? "button" : "span", "tab tab-" + colour, text);
+    if (open) {
+      t.type = "button";
+      t.addEventListener("click", open);
+    }
+    return t;
+  }
+  // "the Catchment data workbook", "the Catchment data and EA classification facts workbooks", each a link to its box.
+  function inBooks(books) {
+    const out = [document.createTextNode("the ")];
+    books.forEach((b, i) => {
+      if (i) out.push(document.createTextNode(i === books.length - 1 ? " and " : ", "));
+      out.push(link(null, "#" + WORKBOOK_HASH + b.name, b.title));
+    });
+    out.push(document.createTextNode(books.length === 1 ? " workbook" : " workbooks"));
+    return out;
+  }
+  function para(cls, ...parts) {
+    const p = el("p", cls);
+    p.append(...parts.map(x => (typeof x === "string" ? document.createTextNode(x) : x)));
+    return p;
+  }
+  const openTable = name => () => openPanel(name, "table");
+
+  // A table: what it is, which sheets it comes through, its download and its columns.
   function renderDetails(t) {
     panelBadge.replaceChildren(...(Number.isInteger(t.number) ? [el("span", "p-badge p-number", "Table " + t.number)] : []));
-    panelBody.className = "f-" + fillOf(t);
+    panelBody.className = "f-" + colourOf(t);
     panelTitle.textContent = titleOf(t);
 
     const out = [];
@@ -1391,177 +1503,111 @@ function start() {
     tech.appendChild(el("code", null, t.name));  // its name in the database
     out.push(tech);
     if (t.description || t.summary) out.push(el("p", "desc", t.description || t.summary));
+    const from = comesFrom(t);
+    if (from) out.push(from);
     if (t.download && isLocal(t.download.url)) out.push(downloadBlock(t));
     if ((t.columns || []).length) out.push(...columnsBlock(t));
     panelBody.replaceChildren(...out);
   }
 
-  // Where a source's tables get their data (not an Excel table's: that's its upload).
+  // Which sheets a table comes through, and in which workbook: a blue sheet, its working (yellow) and its own
+  // green sheet; its orange sheet; or its download, and its grey sheet. Then its rows, and its last change.
+  function comesFrom(t) {
+    const s = t.sheet, f = fillOf(t);
+    if (!s && f !== "api") return null;  // e.g. a table of the admin page's own
+    const box = el("section", "from f-" + colourOf(t));
+    box.setAttribute("aria-label", "Where it comes from");
+    const books = s ? s.books || [] : [];
+    if (s && s.colour === "green" && s.blue) {
+      const ol = el("ol");
+      const li = (...parts) => { const x = el("li"); x.append(...parts.map(p => (typeof p === "string" ? document.createTextNode(p) : p))); return x; };
+      ol.append(
+        li("Comes in on the ", tab("blue", s.blue, () => openPanel(t.name, "source")), " sheet, as it was sent."),
+        li("Worked out, one step to a column, on ", ...(s.working || []).map(w => tab("yellow", w)), "."),
+        li("Goes into the table from ", tab("green", s.name), ", which picks up the working's columns."),
+      );
+      box.append(ol, para(null, "All in ", ...inBooks(books), "."));
+    } else if (s && s.colour === "orange") {
+      box.appendChild(para(null, "Typed in on the ", tab("orange", s.name), " sheet of ", ...inBooks(books),
+                           ", and goes into the table as it's typed."));
+    } else {
+      const how = el("button", "link", "How to update");
+      how.type = "button";
+      how.addEventListener("click", () => openPanel(t.name, "source"));
+      if (f === "api") box.appendChild(para(null, "Downloaded by an importer from ", el("strong", null, t.source || "a website"), ". ", how));
+      else box.appendChild(el("p", null, t.note || FILLS[f].long + "."));
+      if (s) {
+        box.appendChild(para(null, "It's the ", tab("grey", s.name), " sheet in ", ...inBooks(books),
+                             ", so formulas can use it. Changes made to it there are ignored."));
+      }
+    }
+    const rows = para("rows", rowsText(t.rows) || "");
+    if (t.changed_by && isLocal(t.changed_by.url)) {
+      rows.append(document.createTextNode(t.rows != null ? "; last changed by " : "Last changed by "),
+                  link(null, t.changed_by.url, "upload " + t.changed_by.id), document.createTextNode(", " + t.changed_by.when));
+    }
+    if (rows.textContent) {
+      rows.appendChild(document.createTextNode("."));
+      box.appendChild(rows);
+    }
+    return box;
+  }
+
+  // Where a source's tables get their data: a blue sheet, the typed-in (orange) sheets, or a download.
   function renderSource(g) {
     const t = g.members[0], f = g.fill;
     panelBadge.replaceChildren(badgeFor(f));
     panelBody.className = "f-" + f;
-    panelTitle.textContent = f === "api" && g.source ? g.source : "Where " + titleOf(t) + " comes from";
-    panelBody.replaceChildren(fromBox(t, f));
-  }
-
-  // How a table is worked out, with real data: a few rows coming in, each step done to one waterbody's
-  // rows, then the same rows going out. A downloaded table's example is in the model (diagram.yaml); a
-  // source file's or Excel table's is made from its last approved file, so it's fetched (examples.py).
-  const fetchedExamples = new Map();  // table name -> a promise of its example
-  function exampleFor(t) {
-    if (t.transform.example) return Promise.resolve(t.transform.example);
-    if (!fetchedExamples.has(t.name)) {
-      const got = fetch("/admin/tables/" + encodeURIComponent(t.name) + "/example", { credentials: "same-origin" })
-        .then(r => (r.ok ? r.json() : Promise.reject(new Error("the page said " + r.status))));
-      got.catch(() => fetchedExamples.delete(t.name));  // try again next time
-      fetchedExamples.set(t.name, got);
+    if (f === "blue") {
+      panelTitle.textContent = g.sheet.sheet;
+      panelBody.replaceChildren(...blueSheet(g));
+    } else if (f === "orange") {
+      panelTitle.textContent = "Typed in";
+      panelBody.replaceChildren(...typedSheets(g));
+    } else {
+      panelTitle.textContent = f === "api" && g.source ? g.source : "Where " + titleOf(t) + " comes from";
+      panelBody.replaceChildren(fromBox(t, f));
     }
-    return fetchedExamples.get(t.name);
   }
 
-  function renderTransform(t) {
-    const x = t.transform, f = fillOf(t), same = x.kind === "excel";
-    const badge = el("span", "p-badge f-" + f);
-    const bi = el("span", "b-icon");
-    bi.appendChild(icon(same ? "same" : "reshape", 16));
-    badge.append(bi, el("span", null, "Transformation"));
-    panelBadge.replaceChildren(badge);
-    panelBody.className = "f-" + f;
-    panelTitle.textContent = (same ? "How " + titleOf(t) + " is filled" : "How " + titleOf(t) + " is worked out");
-    const body = el("div");
-    body.appendChild(el("p", "muted stage", "Getting the example…"));
-    panelBody.replaceChildren(body);
-    const showing = () => current && current.name === t.name && current.view === "transform";
-    exampleFor(t).then(ex => { if (showing()) body.replaceChildren(...drawExample(t, ex || {})); })
-      .catch(e => { if (showing()) body.replaceChildren(el("p", "alert stage", "The example couldn't be got (" + e.message + "). Close this and open it again to try again.")); });
-  }
-
-  function drawExample(t, ex) {
-    const x = t.transform, same = x.kind === "excel";
-    const ins = ex.in && (ex.in.rows || []).length ? ex.in : null, outs = ex.out && (ex.out.rows || []).length ? ex.out : null;
-
-    const one = stage("1", "Coming in");
-    if (ex.missing) one.appendChild(el("p", "muted", ex.missing));
-    if (ins) {
-      const p = el("p");
-      if (x.kind === "api") p.textContent = ex.about || "";
-      else {
-        const file = isLocal(ex.file_url) ? link(null, ex.file_url, ex.file) : el("strong", null, ex.file);
-        p.append(file, document.createTextNode((x.sheet ? ", sheet " + x.sheet : "") + ": " +
-          someOf(ins) + (same ? "." : ", only the columns used.")));
-      }
-      one.append(p, miniTable(ins.columns, ins, null));
+  // A blue sheet: the file it holds, its working, the tables worked out from it, and how to put in a new file.
+  function blueSheet(g) {
+    const s = g.sheet, out = [];
+    if (s.holds) out.push(el("p", "desc", s.holds));
+    const box = el("section", "from f-blue");
+    box.setAttribute("aria-label", "Its sheets");
+    const fills = g.members.map(t => tab("green", (t.sheet && t.sheet.name) || titleOf(t), openTable(t.name)));
+    const ol = el("ol");
+    const step = (...parts) => { const li = el("li"); li.append(...parts.map(p => (typeof p === "string" ? document.createTextNode(p) : p))); return li; };
+    ol.append(
+      step("It's the ", tab("blue", s.sheet), " sheet of ", ...inBooks([g.book]), ", as it was sent."),
+      step("Worked out, one step to a column, on ", ...(s.working || []).map(w => tab("yellow", w)), "."),
+      step("Goes into " + (fills.length === 1 ? "the table" : "the tables") + " from ", ...fills, "."),
+    );
+    box.appendChild(ol);
+    out.push(box);
+    if ((g.book.new_file || []).length) {
+      const h = el("h3", null, "To put in a new file");
+      const list = el("ol", "new-file");
+      for (const text of g.book.new_file) list.appendChild(el("li", null, text));
+      out.push(h, para(null, "Download the workbook, in its box at the top of this page. Then, in Excel:"), list,
+               para(null, "Save it, and upload it in the same box."));
     }
-
-    const two = stage("2", "What's done");
-    if (same) two.appendChild(el("p", null, (x.steps || [{}])[0].text || "Nothing: each column goes in as it is."));
-    else {
-      if (ex.waterbody && ins) two.appendChild(el("p", "muted", "Example: " + ex.waterbody + " (highlighted)."));
-      const ol = el("ol", "xf-steps");
-      (x.steps || []).forEach((step, i) => {
-        const li = el("li");
-        const p = el("p");
-        if ((step.columns || []).length) p.appendChild(el("strong", null, step.columns.map(c => columnLabel(t, c)).join(", ") + ": "));
-        p.appendChild(document.createTextNode(step.text));
-        li.appendChild(p);
-        const eg = x.kind === "api" ? step.example : (ex.steps || [])[i];
-        if (eg) li.appendChild(stepExample(t, eg, ex.waterbody));
-        ol.appendChild(li);
-      });
-      two.appendChild(ol);
-    }
-
-    const three = stage("3", "Going out");
-    if (outs) {
-      three.appendChild(el("p", null, (ex.missing ? "The table now: " : "") + someOf(outs) + "."));
-      three.appendChild(miniTable(outs.columns.map(c => columnLabel(t, c)), outs, t));
-    } else three.appendChild(el("p", "muted", "The table has no rows yet."));
-    return [one, two, three];
+    return out;
   }
 
-  function stage(n, title) {
-    const s = el("section", "stage");
-    const h = el("h3");
-    h.append(el("span", "num", n), document.createTextNode(title));
-    s.appendChild(h);
-    return s;
-  }
-  // e.g. "3 of 92 rows", or "All 3 rows"
-  function someOf(part) {
-    const n = (part.rows || []).length, total = part.total;
-    if (total == null || (n >= total && n === 1)) return n === 1 ? "1 row" : n + " rows";
-    if (n >= total) return "All " + n + " rows";
-    return n + " of " + Number(total).toLocaleString("en-GB") + " rows";
-  }
-
-  // A value as an example shows it: whole numbers as they are (they're often IDs or years), others to 2
-  // decimal places from 100 up (with commas from 1,000), or to 6 figures (e.g. a latitude); empty as a dash.
-  function exampleValue(v) {
-    if (v == null || v === "") return null;
-    if (typeof v === "boolean") return v ? "Yes" : "No";
-    if (typeof v === "number") {
-      if (Number.isInteger(v)) return String(v);
-      if (Math.abs(v) >= 100) return v.toLocaleString("en-GB", { maximumFractionDigits: 2 });
-      return String(Number(v.toPrecision(6)));
-    }
-    return String(v);
-  }
-  const LONGEST_CELL = 80, LONG_CELL = 32;  // text longer than this is cut short; than this, wraps
-  function miniTable(heads, part, t) {
-    const wrap = el("div", "mini-wrap");
-    wrap.setAttribute("tabindex", "0");  // it scrolls sideways when it's wide
-    wrap.setAttribute("role", "region");
-    wrap.setAttribute("aria-label", "Example rows");
-    const table = el("table", "mini");
-    const tr = el("tr");
-    for (const h of heads) tr.appendChild(el("th", null, h));
-    const thead = el("thead");
-    thead.appendChild(tr);
-    const tbody = el("tbody");
-    const marked = new Set(part.example || []);
-    (part.rows || []).forEach((row, i) => {
-      const r = el("tr", marked.has(i) ? "ex" : null);
-      row.forEach(v => {
-        const shown = exampleValue(v);
-        const td = el("td", typeof v === "number" ? "num" : shown && shown.length > LONG_CELL ? "long" : null);
-        if (shown == null) td.appendChild(el("span", "blank", "–"));
-        else if (shown.length > LONGEST_CELL) {
-          td.textContent = shown.slice(0, LONGEST_CELL - 1) + "…";
-          td.title = shown;
-        } else td.textContent = shown;
-        r.appendChild(td);
-      });
-      tbody.appendChild(r);
-    });
-    table.append(thead, tbody);
-    wrap.appendChild(table);
-    return wrap;
-  }
-  // A step done to the example: in words, or its inputs' values, then its columns'.
-  function stepExample(t, eg, waterbody) {
-    const box = el("p", "eg");
-    box.appendChild(el("span", "eg-label", waterbody ? waterbody + ":" : "e.g."));
-    if (typeof eg === "string") {
-      box.appendChild(document.createTextNode(eg.replace(/\.$/, "") + "."));
-      return box;
-    }
-    const pair = (name, v) => {
-      const s = el("span", "eg-pair");
-      const shown = exampleValue(v);
-      s.append(document.createTextNode(name + " "), el("span", "eg-value", shown == null ? "(empty)" : shown));
-      return s;
-    };
-    (eg.in || []).forEach(([name, v, own], i) => {
-      if (i) box.appendChild(document.createTextNode(", "));
-      box.appendChild(pair(own ? columnLabel(t, name) : name, v));
-    });
-    if ((eg.in || []).length) box.appendChild(el("span", "eg-to", "→"));
-    (eg.out || []).forEach(([name, v], i) => {
-      if (i) box.appendChild(document.createTextNode(", "));
-      box.appendChild(pair(columnLabel(t, name), v));
-    });
-    return box;
+  // The typed-in tables: each its own orange sheet.
+  function typedSheets(g) {
+    const box = el("section", "from f-orange");
+    box.setAttribute("aria-label", "Its sheets");
+    box.appendChild(para(null, "Each of these tables is a sheet of its own in ", ...inBooks([g.book]),
+                         ", typed into directly. It goes into the table as it's typed."));
+    const list = el("div", "sheet-list");
+    for (const t of g.members) list.appendChild(tab("orange", (t.sheet && t.sheet.name) || titleOf(t), openTable(t.name)));
+    box.appendChild(list);
+    return [box, el("h3", null, "To change one"),
+            el("p", null, "Download the workbook, in its box at the top of this page. Type in the table's sheet, save it in " +
+                          "Excel, and upload it in the same box.")];
   }
 
   function fromBox(t, f) {
@@ -1596,6 +1642,14 @@ function start() {
         cmd.append(code, copy);
         box.append(cmd, status);
       }
+      const g = plan.sources.get(t.name), grey = g ? g.members.filter(m => m.sheet) : [];
+      if (grey.length) {
+        box.appendChild(para("muted", "In the workbooks, " + (grey.length === 1 ? "its table is a grey sheet" : "its tables are grey sheets") +
+                             ", so formulas can use them. Changes made to them there are ignored."));
+        const list = el("div", "sheet-list");
+        for (const m of grey) list.appendChild(tab("grey", m.sheet.name, openTable(m.name)));
+        box.appendChild(list);
+      }
     } else {
       box.appendChild(el("p", null, t.note || FILLS[f].long + "."));
     }
@@ -1610,100 +1664,6 @@ function start() {
     const left = (t.download.left_out || []).map(name => columnLabel(t, name));
     if (left.length) box.appendChild(el("p", null, "Leaves out " + joinWords(left) + (t.download.left_out_why ? " (" + t.download.left_out_why + ")" : "") + "."));
     return box;
-  }
-
-  function problemsBox(p) {
-    const box = el("div", "alert problems");
-    box.setAttribute("role", "alert");
-    box.appendChild(el("strong", "a-head", (p.file || "The file") + " can't be used"));
-    const n = (p.items || []).length + (p.more || 0);
-    box.appendChild(el("p", null, "Nothing has been changed. Fix " + (n === 1 ? "this" : "these") + " and upload it again:"));
-    const ul = el("ul");
-    for (const item of p.items || []) ul.appendChild(el("li", null, item));
-    box.appendChild(ul);
-    if (p.more) box.appendChild(el("p", null, "…and " + p.more + " more."));
-    return box;
-  }
-
-  // An upload that's been previewed but not approved yet (a table's, or a source file's).
-  function waitingBoxes(x) {
-    return waitingUploads(x).map(w => {
-      const box = el("div", "alert waiting");
-      box.append(el("strong", "a-head", "Waiting to be approved"), el("p", null, w.file + " · " + w.who + " · " + w.when));
-      box.appendChild(link("btn", w.url, "Check the changes →"));
-      return box;
-    });
-  }
-
-  // Step 2 of an upload: choose the file and upload it, to see what it changes before anything is saved.
-  function uploadStep(url, accept, label) {
-    const li = el("li");
-    li.appendChild(el("span", "step-name", "Upload it"));
-    if (isLocal(url)) {
-      const form = el("form", "upload-form");
-      form.method = "post";
-      form.enctype = "multipart/form-data";
-      form.setAttribute("action", url);
-      const file = el("input");
-      file.type = "file";
-      file.name = "file";
-      file.required = true;
-      file.accept = accept;
-      file.setAttribute("aria-label", label);
-      const go = el("button", "btn", "Upload and preview");
-      go.type = "submit";
-      form.append(file, go);
-      li.appendChild(form);
-    }
-    return li;
-  }
-
-  // An Excel table's upload, opened from its source on the left of the diagram: the latest file is the
-  // table as it is now.
-  function renderUpload(t, u) {
-    panelBadge.replaceChildren(badgeFor("excel"));
-    panelBody.className = "f-excel";
-    panelTitle.textContent = "Upload " + titleOf(t);
-
-    const out = [];
-    if (problems && problems.uploaded_to === t.name) out.push(problemsBox(problems));
-    out.push(...waitingBoxes(t));
-    const get = el("li");
-    get.appendChild(el("span", "step-name", "Get the latest file"));
-    const dl = link("btn ghost", u.download_url, "Download as Excel");
-    dl.prepend(icon("download", 16));
-    get.appendChild(dl);
-    const steps = el("ol", "steps");
-    steps.append(get, uploadStep(u.upload_url, ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      "Excel file to upload to " + titleOf(t)));
-    out.push(steps);
-    panelBody.replaceChildren(...out);
-  }
-
-  // A source file's upload, opened from its box on the left of the diagram: the latest file is the last one
-  // approved, as an example of what to upload.
-  function renderInputUpload(g) {
-    const i = g.input, u = i.update || {};
-    panelBadge.replaceChildren(badgeFor("input"));
-    panelBody.className = "f-input";
-    panelTitle.textContent = "Upload " + i.title;
-
-    const out = [];
-    if (problems && problems.uploaded_to === i.name) out.push(problemsBox(problems));
-    out.push(...waitingBoxes(i));
-    const get = el("li");
-    get.appendChild(el("span", "step-name", "Get the latest file"));
-    if (u.last && isLocal(u.last.file_url)) {
-      const row = el("div", "get");
-      const a = link("btn ghost", u.last.file_url, u.last.file);
-      a.prepend(icon("download", 16));
-      row.append(a, el("p", null, "Uploaded " + u.last.when));
-      get.appendChild(row);
-    } else get.appendChild(el("p", "none", "Nothing uploaded yet."));
-    const steps = el("ol", "steps");
-    steps.append(get, uploadStep(u.upload_url, ".xlsx,.xls,.csv", "The " + i.title + " file to upload"));
-    out.push(steps);
-    panelBody.replaceChildren(...out);
   }
 
   function copyText(text, code, label, status) {
@@ -1854,14 +1814,46 @@ function start() {
 
   /* Go */
   trace();
-  if (problems) history.replaceState(null, "", "/admin");  // the page was the answer to an upload
-  const first = problems ? { name: problems.uploaded_to, view: "source" } : fromHash();
-  if (first && (plan.byName.has(first.name) || plan.inputs.has(first.name))) openPanel(first.name, first.view, null, true);
+  const first = fromHash();
+  if (first && !first.workbook && plan.byName.has(first.name)) openPanel(first.name, first.view, null, true);
   const message = $("message");
   if (message && current) panelBody.prepend(message);  // where it'll be seen
 }
 
 if (typeof document !== "undefined" && document.getElementById("model")) start();
+
+/* A workbook's box: the answer to its upload (its problems are in it), or to approving or cancelling one (the
+   message goes in it, where it'll be seen). And an upload takes a few seconds, so say so, and don't send it twice. */
+if (typeof document !== "undefined") {
+  const problem = document.querySelector(".book .alert.problems");
+  const book = problem ? problem.closest(".book") : null;
+  if (book) {
+    history.replaceState(null, "", "/admin#" + book.id);
+    book.scrollIntoView();
+  }
+  const message = document.getElementById("message");
+  const at = /^#workbook-/.test(location.hash) ? document.getElementById(location.hash.slice(1)) : null;
+  if (message && at && at.classList.contains("book") && document.body.contains(message) && !message.closest(".panel")) {
+    at.querySelector(".book-summary").after(message);
+    at.scrollIntoView();
+  }
+  for (const form of document.querySelectorAll("form.upload-book")) {
+    const button = form.querySelector("button");
+    let sent = false;
+    form.addEventListener("submit", e => {
+      if (sent) { e.preventDefault(); return; }
+      sent = true;
+      button.disabled = true;
+      button.textContent = "Checking…";
+    });
+    window.addEventListener("pageshow", e => {
+      if (!e.persisted) return;
+      sent = false;
+      button.disabled = false;
+      button.textContent = "Upload";
+    });
+  }
+}
 
 /* The Publish button takes a few seconds, so say so, and don't send it twice. */
 if (typeof document !== "undefined" && document.getElementById("publish-form")) {

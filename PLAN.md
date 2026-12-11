@@ -27,7 +27,7 @@ This document describes how we will rebuild the Catchment Catalyst water quality
 | **One shared set of tables for all locations** | National data is loaded once. Location-specific data goes into the same tables. A location is just a name and a list of catchment IDs. |
 | **Store facts, calculate comparisons** | Anything that depends on which catchments are in a location (rankings such as "68/92", status counts, "% of catchment", densities, "increase needed to reach Good") is calculated per location, not stored. |
 | **Years are rows, not columns** | Source files have `2025 / 2022 / 2019` columns. The database stores one row per year so a new year needs no change to the table design. |
-| **Two ways to fill a table** | Each table is filled in one way only, set by `filled_by` in the master file. **api:** an importer (a small Python module) downloads it from an outside service, e.g. catchments from the EA. **excel:** a person downloads the table as Excel from the admin page, edits it and uploads it again. The file has exactly the table's columns, so no code is needed per table (§4.4). A source file too fiddly to convert by hand in Excel can still get its own importer. |
+| **Two ways to fill a table** | Each table is filled in one way only, set by `filled_by` in the master file. **api:** an importer (a small Python module) downloads it from an outside service, e.g. catchments from the EA. **workbook:** a person downloads one of the two Excel workbooks from the admin page, changes it and uploads it again; the table is a sheet in it, worked out with Excel formulas from the files we're sent, or typed in (§4.4). (Until 3 December 2026, `excel`: each table downloaded, edited and uploaded on its own; and `input`: each source file uploaded on its own, with Python working out its tables.) |
 | **One source per table** | Each table is filled from a single source: the catchments tables only from the EA, hand-written text only through the admin portal, and so on. Anything entered by hand goes in its own table, linked by catchment ID. A re-import can then replace a table's contents without losing anyone's work. |
 | **Keep the raw files** | Every uploaded file is kept as it was, so data can be re-imported if an importer had a bug and there is a record of what was loaded and when. |
 | **Nothing goes live without review** | Uploads produce a preview first, and changes only appear on the public site after a **publish** step. |
@@ -43,7 +43,7 @@ This document describes how we will rebuild the Catchment Catalyst water quality
 | **catchments** | Catchment ID (EA waterbody ID), name, type, catchment boundary, river line, management / operational catchment and river basin district (EA names and IDs), hydromorphological designation, area, river length, and the IDs of the waterbodies upstream and downstream (lists; names are looked up in this table). Filled entirely by the catchments importer (§4.3). | National |
 | **locations** | Location ID, name and the list of catchment IDs it includes (a catchment can be in more than one location). Whatever saves a location checks every ID is in `catchments`, because the database can't check IDs inside a list. Anything else about a location (intro text, photo, branding, contact email) goes in its own tables, keyed by location ID (§3.2). The web address (e.g. `/north-devon`) will be generated from the name, or added with the publish step. | One per location |
 | **datasets** | The text in the dashboard's "i" info buttons: one row per data table that has one, with just the table's name and its text (where the data comes from, how up to date it is, caveats). Uploaded in Excel like the data tables. Simplified on 6 November 2026 from name, source, date, caveats and national or location-specific columns. | All |
-| **uploads** | Each Excel upload: the table, the file (kept), who uploaded it and when, status (preview / approved / cancelled), and the rows it added, changed and deleted. *(Built.)* | All |
+| **uploads** | Each workbook upload (before 3 December 2026, each table's or source file's): the workbook, the file (kept), who uploaded it and when, status (preview / approved / cancelled / out of date), and the rows it added, changed and deleted in each table. *(Built.)* | All |
 
 ### 3.1.1 Changing the database structure
 
@@ -63,7 +63,7 @@ Each dataset has its own table, and each row has a catchment ID. Built so far: `
 
 ### 3.4 Replacing data safely
 
-**Built (Excel uploads):** each upload replaces the table's rows with the file's, matching rows by the table's primary key. The preview shows exactly what will be added, changed and deleted, warns when rows will be deleted, and nothing changes until someone approves it. If the table changes between the preview and the approval (e.g. two people uploading at once), the approval is refused and the up-to-date preview is shown instead.
+**Built (the workbooks' uploads, and before them each table's):** each upload replaces each table's rows with the file's, matching rows by the table's primary key. The preview shows exactly what will be added, changed and deleted, warns when rows will be deleted, and nothing changes until someone approves it. If the table changes between the preview and the approval (e.g. two people uploading at once), the approval is refused and the up-to-date preview is shown instead.
 
 **Later, when tables hold several locations' data:** only the rows for the **waterbodies covered by the file** will be replaced. For example, a new North Devon FOI file would replace North Devon's rows in that table and leave every other location alone. National datasets replace the whole national set.
 
@@ -73,7 +73,7 @@ Each dataset has its own table, and each row has a catchment ID. Built so far: `
 
 ### 4.1 Importers
 
-Tables filled by Excel upload need no importer (§4.4). Each other dataset has one importer, written by a developer, which:
+Tables filled by a workbook need no importer (§4.4). Each other dataset has one importer, written by a developer, which:
 
 1. **Checks** that the file has the expected columns (and gives a clear error if the source format has changed).
 2. **Converts** the data: filters a large national file down to what we need, reshapes year columns into rows, converts units, turns names into IDs, assigns points to catchments, etc.
@@ -103,15 +103,26 @@ Fills the `catchments` table from the EA's Catchment Data Explorer, for a list o
 
 The **area** is calculated from the boundary (it matches the EA's figure). Only the IDs of upstream / downstream waterbodies are stored. Some, such as estuaries, aren't imported yet (the importer handles rivers only), so their names can't be looked up until it supports those waterbody types too. The importer checks everything before saving, shows a preview, saves all catchments in one go, and keeps the downloaded files. Running it again updates catchments rather than duplicating them. Only river waterbodies are supported so far. Command: see `imports/README.md`. Later, the admin portal will call the same code.
 
-### 4.4 Excel uploads (built)
+### 4.4 The workbooks (built 3 December 2026)
 
-Every table marked `filled_by: excel` in the master file appears in the admin page, and they all work the same way, with no code per table (`backend/catalyst/importers/excel/`):
+Every table marked `filled_by: workbook` in the master file is a sheet in one of two Excel 365 workbooks,
+**Catchment data** and **EA classification facts** (`workbook:` says which), each with a box on the admin page
+(`backend/catalyst/importers/workbook/`, and [ONE-WORKBOOK-PLAN.md](ONE-WORKBOOK-PLAN.md) for the whole design):
 
-- **The file is an exact copy of the table:** the column names in row 1 (in any order) and one row per row, on the first sheet. The easiest start is the table's own download.
-- **Each upload replaces the whole table** (§3.4), so a row deleted from the file is deleted from the table. Corrections and deletions are made the same way, so no separate editing screen is needed.
-- **Checks before the preview:** the column names; that every value fits its column (numbers, dates, yes/no, and text that Excel has turned into a date); required values; no row appearing twice (by primary key); and that every catchment ID is in the catchments table. All the problems are listed together, with Excel row numbers.
-- **Every uploaded file is kept** and listed on the table's page, so going back to an earlier version means downloading that file and uploading it again.
-- **To make another table uploadable,** add `filled_by: excel` to it in the master file. Its columns must be text, whole numbers, numbers, yes/no or dates, and it needs a primary key made of its own columns.
+- **The sheets are coloured:** blue for the files we're sent, pasted in as they came; yellow for the working, one
+  short formula per column; green for the tables worked out from them; orange for the tables typed in; grey for
+  the downloaded tables, filled in again by the server on every download.
+- **The workbook is the master copy:** the download is the last approved upload. A formula change is uploaded,
+  previewed and approved like a data change.
+- **Each upload replaces every table it fills** (§3.4), all at once, matching rows by each table's primary key.
+- **Checks before the preview:** that it was saved in Excel after it was downloaded, that no other workbook was
+  approved since, that the downloaded data hasn't changed since (or it offers the file with today's), that every
+  sheet it needs is there with no Excel errors, and every value as before (it fits its column, required values,
+  no row twice, every catchment ID in the catchments table).
+- **Every uploaded file is kept**, so an earlier version can be put back from its workbook's box.
+
+Before then (from 29 October 2026), each table was downloaded, edited and uploaded on its own,
+and each source file uploaded on its own with Python working out its tables.
 ---
 
 ## 5. Architecture

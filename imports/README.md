@@ -1,12 +1,13 @@
 # Imports
 
-Lists of what to import, plus a copy of everything the importers download and every Excel
-file uploaded in the admin page.
+Lists of what to import, plus a copy of everything the importers download, and of the Excel
+files uploaded in the admin page before 20 November 2026 (since then, each uploaded file is
+kept in the database, in the uploads table).
 
 | File | What it is |
 |---|---|
 | `catchments.json` | Which catchments to import from the EA's Catchment Data Explorer: whole management catchments (all their rivers) and/or single catchment IDs |
-| `raw/` | Every file downloaded, in a folder per import run, and every Excel file uploaded, in a folder per table (not kept in git) |
+| `raw/` | Every file downloaded, in a folder per import run, and the Excel files uploaded before 20 November 2026, in a folder per table (not kept in git) |
 
 `catchments.json` looks like this (either list can be left out):
 

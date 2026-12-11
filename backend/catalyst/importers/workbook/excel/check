@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Checks a workbook in Excel itself (ONE-WORKBOOK-PLAN.md, "Excel on this machine").
+#
+#   check <workbook.xlsx> [<saved.xlsx>]
+#
+# Opens the workbook in a hidden Excel of its own (Tom's open workbooks aren't touched), works every
+# formula out again, and says, as JSON, whether Excel had to repair it, any cells showing an Excel error,
+# each sheet's Excel tables and first formulas, and how long it took. With <saved.xlsx>, it also saves
+# what Excel made of it there, as Excel saves it. Exits 1 if there's a problem.
+#
+# Runs in WSL on a Windows machine with Excel 365, not in Docker. The files are copied to Windows' own
+# temp folder for Excel, and back. If an Excel is ever left running, end EXCEL.EXE in Task Manager.
+set -euo pipefail
+
+if [ $# -lt 1 ] || [ $# -gt 2 ]; then
+  sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+  exit 2
+fi
+here="$(cd "$(dirname "$0")" && pwd)"
+temp="$(wslpath -u "$(cd /mnt/c && cmd.exe /c 'echo %TEMP%' 2>/dev/null | tr -d '\r')")"
+work="$temp/catalyst-excel-$$"
+mkdir -p "$work"
+trap 'rm -rf "$work"' EXIT
+cp "$here/check.ps1" "$work/check.ps1"
+cp "$1" "$work/$(basename "$1")"
+
+args=(-In "$(wslpath -w "$work/$(basename "$1")")")
+if [ $# -eq 2 ]; then
+  args+=(-Out "$(wslpath -w "$work/saved-$(basename "$2")")")
+fi
+status=0
+(cd /mnt/c && timeout 1800 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w "$work/check.ps1")" "${args[@]}") \
+  | tr -d '\r' || status=$?
+if [ $# -eq 2 ] && [ -f "$work/saved-$(basename "$2")" ]; then
+  cp "$work/saved-$(basename "$2")" "$2"
+fi
+exit $status

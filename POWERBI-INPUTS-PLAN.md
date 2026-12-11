@@ -3,6 +3,10 @@
 **Agreed with Tom, 18 November 2026. All nine steps were built that day.** What's left is under "Open
 points" at the end.
 
+**Replaced on 3 December 2026** by the two workbooks ([ONE-WORKBOOK-PLAN.md](ONE-WORKBOOK-PLAN.md)): the same
+formulas are now Excel formulas on each source file's working sheet, and the source files' code
+(`importers/inputs/`) and their uploads have gone. This plan is kept for why each formula is as it is.
+
 Tom asked for the admin page to follow the original Power BI dashboard
 (`Reference/ReferenceData/Waterbody Scorecards/Waterbody Scorecard Dashboard v9.pbix`):
 

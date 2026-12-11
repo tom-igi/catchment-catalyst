@@ -61,31 +61,27 @@ It shows the data as it was when it was last published (see step 5, "Then publis
 
 ## 5. Update the tables in the database
 
-Most tables are updated in one of the three ways below; the admin page (step 4) marks each table
-**Downloaded**, **Source file** or **Excel upload**. Locations are the exception, and are changed
-with the commands after that.
+Most tables are updated in one of the two ways below; the admin page (step 4) marks each table
+**Worked out** or **Typed in** (both from a workbook), or **Downloaded**. Locations are the
+exception, and are changed with the commands after that.
 
-### Tables worked out from a source file (e.g. Livestock, from APHA's livestock data)
+### Tables in a workbook (e.g. Livestock, River Status Text)
 
-They're marked **Source file** (purple) on the admin page. Each file has its own box on the left
-with an **Upload file** button.
-
-1. Go to <http://localhost:8000/admin> and log in.
-2. Click the file's **Upload file**. It says which sheet and columns it needs.
-3. Upload the file as it came, check the preview (it shows each table the file fills), and
-   click **Approve**.
-
-### Tables updated by Excel upload (e.g. Location Text, Intervention Waterbodies)
-
-They're marked **Uploaded in Excel** (green) on the admin page, and each has its own box on
-the left of the diagram with an **Upload data** button.
+Two Excel workbooks fill them: **Catchment data** and **EA classification facts**. Each has its
+own box at the top of the admin page, with **Download** and **Upload**. Each workbook's About
+sheet explains its colours: blue for the files we're sent, as they came; green for the tables
+worked out from them; orange for the tables typed in; grey for downloaded data (don't change it).
 
 1. Go to <http://localhost:8000/admin> and log in.
-2. Click the table's **Upload data**, then **Download as Excel**.
-3. In Excel, add, change or delete rows. Keep the column names in row 1 as they are.
-4. Back in **Upload data**, upload the file, check the preview, and click **Approve**.
+2. Click the workbook's **Download**.
+3. In Excel, type into an orange sheet, or paste a new file into its blue sheet (the About
+   sheet says how). Save it.
+4. Click the workbook's **Upload** and choose the file. Check the preview (it shows what
+   changes in each table), and click **Approve**.
 
-Each upload replaces the whole table, so always start from a fresh download.
+Always start from a fresh download: a workbook downloaded before another was approved is
+refused. To go back to an earlier version, use **Put it back** under the box's **Earlier
+versions**, then open the file in Excel, save it and upload it.
 
 ### Tables filled from an outside source (e.g. Catchments, from the Environment Agency)
 

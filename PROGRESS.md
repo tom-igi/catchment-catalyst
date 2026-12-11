@@ -3,7 +3,13 @@
 Where the build is up to, the decisions made along the way, and what's next.
 For the overall design, see [PLAN.md](PLAN.md). For commands, see [README.md](README.md).
 
-**Last updated:** 20 November 2026 (the Waterbody Lookup's five tables merged into Waterbody Figures; the admin page says how the data tables are split and what each holds; large Excel downloads fixed; uploaded files kept in the database; where the figures are worked out, written down; downloads moved to the bottom of the admin page, Uploads and Publishes taken off it, and each Transformation shown with real data; Work it out again added, then taken out again; then the admin page cut to the fewest words: no Power BI, no "how the tables are split", no dashboard panel lists, and each upload just two steps; the screenshots page cut to the screenshots; River Status Text an Excel table again, as the Biosphere writes it; Input for AI added at the bottom of the admin page; each table's Columns sheet given four example rows)
+**Last updated:** 3 December 2026 (part D of ONE-WORKBOOK-PLAN.md: the old uploads taken out, so the two workbooks
+fill every table that isn't downloaded; `filled_by: workbook` in `schema.yaml`; `uploads.examples` dropped). Before
+that, also 3 December 2026 (part C: the admin page as drawn, with a box for each workbook, Put it back, and the
+diagram drawn from the workbooks' sheets). Before that,
+2 December 2026 (parts A and B of ONE-WORKBOOK-PLAN.md: the file handling proved and the look
+agreed; the first Catchment data and EA classification facts workbooks made, uploaded, previewed, approved and
+downloaded, with the step 3 file changing no table; and a drawing of the new admin page, which Tom OK'd). Before that, 20 November 2026 (the Waterbody Lookup's five tables merged into Waterbody Figures; the admin page says how the data tables are split and what each holds; large Excel downloads fixed; uploaded files kept in the database; where the figures are worked out, written down; downloads moved to the bottom of the admin page, Uploads and Publishes taken off it, and each Transformation shown with real data; Work it out again added, then taken out again; then the admin page cut to the fewest words: no Power BI, no "how the tables are split", no dashboard panel lists, and each upload just two steps; the screenshots page cut to the screenshots; River Status Text an Excel table again, as the Biosphere writes it; Input for AI added at the bottom of the admin page; each table's Columns sheet given four example rows)
 
 ---
 
@@ -15,14 +21,14 @@ Tom to run things himself, 29 October 2026).
 ```bash
 docker compose up -d                      # start the local database, admin page and dashboard preview
 docker compose run --rm schema plan       # should say "The database already matches schema.yaml."
-docker compose run --rm test              # run the tests (290 passing at the last update)
+docker compose run --rm test              # run the tests (276 passing at the last update)
 docker compose run --rm publish           # rebuild the dashboard pages (or the admin page's Publish button)
 ```
 
 - Admin page: <http://localhost:8000/admin> (name `admin`, password `admin`, or Tom's own login; both are
-  in `.env`'s `ADMIN_USERS`): a diagram of every table; click any table to download it, a source file's
-  **Upload file** or an Excel table's **Upload data** (on the left) to upload it, and **Publish** (at the
-  top) to put what's approved on the dashboard. Each table has a number, as on the **numbered screenshots** of
+  in `.env`'s `ADMIN_USERS`): a box for each workbook at the top (**Download** and **Upload**), then a diagram
+  of every table; click any table to download it, and **Publish** (at the top) to put what's approved on the
+  dashboard. Each table has a number, as on the **numbered screenshots** of
   the dashboard (<http://localhost:8000/admin/screenshots>, linked under the Publish box)
 - Dashboard: <http://localhost:8080> (open North Devon; every waterbody has real data in every panel once it's published)
 
@@ -42,15 +48,15 @@ and optional extras are kept self-contained so they're easy to remove.
 | **Schema tool** | `backend/catalyst/db/` | `schema plan` previews changes, `schema apply` makes them. All-or-nothing, refuses to delete data unless told to, handles renames and changes of primary key. |
 | **Catchments importer** | `backend/catalyst/importers/api/`, `imports/` | Fills the catchments table from the EA's Catchment Data Explorer, for the management catchments (all their rivers) and IDs in `imports/catchments.json`. Preview first, safe to re-run, keeps the downloaded files. |
 | **EA, River Obstacles and postcode importers** | `backend/catalyst/importers/api/` | For every imported catchment: the EA's classifications and RNAGs (`importer classifications`), storm overflow spills from the EA's yearly returns, and from them each catchment's Untreated Sewage risk (`importer storm-overflows`), obstacles from River Obstacles (`importer river-obstacles`), and the postcodes inside it from Ordnance Survey's Code-Point Open (`importer postcodes`). Each replaces its table, with a preview first, and keeps the downloads. |
-| **Source files** (18 November 2026) | `backend/catalyst/importers/inputs/`, [POWERBI-INPUTS-PLAN.md](POWERBI-INPUTS-PLAN.md) | The files the original Power BI dashboard read, uploaded as they came, with its formulas working out the tables (`filled_by: input` in `schema.yaml`). One file can fill several tables; the preview shows each table's changes, and approving changes them all at once. Seven: APHA's livestock data (Livestock, Livestock Pressure), the Waterbody Lookup (Waterbody Figures), ESME (ESME Risk Levels), Natural England's habitats (Habitat & Land Use), SAGIS (Phosphate Sources, Phosphate Point / Diffuse), Water UK's plans (Sewerage Improvements) and the EA's classification facts (EA Scores, EA Thresholds). Improvement Information (River Status Text) was the eighth until 20 November 2026; River Status Text is an Excel table again. |
-| **Excel uploads** | `backend/catalyst/importers/excel/` | For every table marked `filled_by: excel`: download it as Excel, upload an edited copy, see what will be added, changed and deleted, then approve. No code per table. |
-| **Admin page** | `backend/catalyst/admin/` | One page behind a login (one name and password per person): a diagram of every table (`diagram.py`, `diagram.yaml`) showing where its data comes from (downloaded or Excel), how the tables join up by Catchment ID, and each table's columns when clicked. Any table can be downloaded as Excel from there; each Excel table has its own **Upload data** box on the left, and the upload's preview is its own page. Made from `schema.yaml` each time it's opened. A **Publish** button at the top rebuilds the dashboards, and says how many uploads have been approved since the last publish. Runs with `docker compose up -d`. |
+| **Workbooks** (3 December 2026) | `backend/catalyst/importers/workbook/`, [ONE-WORKBOOK-PLAN.md](ONE-WORKBOOK-PLAN.md) | Two Excel 365 workbooks fill every table that isn't downloaded (`filled_by: workbook` and `workbook:` in `schema.yaml`). **Catchment data:** the files we're sent on blue sheets (Waterbody Lookup, APHA livestock, ESME, Natural England habitats, SAGIS source breakdown and point vs diffuse, Water UK plans), a yellow working sheet next to each (one short formula per column), the eight tables worked out from them on green sheets, the six typed-in tables on orange sheets (River Status Text, Datasets, Intervention Management's three, Location Text) and the downloaded tables on grey sheets. **EA classification facts:** the EA's facts, its working, and EA Scores and EA Thresholds. Download (the last approved workbook, with today's downloaded data), upload (checked, then a preview of each table's changes, each changed formula and each blue sheet's rows), approve (every table at once), and put back an earlier one. Before then (18 November to 3 December 2026), each source file was uploaded on its own, with Python working out its tables (`importers/inputs/`), and each typed-in table had its own Excel upload; their uploads are still in the uploads table, each with its page. |
+| **Tables as Excel** | `backend/catalyst/importers/excel/` | Any table's download as Excel, and the shared code that reads rows back in, checks each value, and compares them with the table (rows added, changed and deleted), which the workbooks' uploads use. |
+| **Admin page** | `backend/catalyst/admin/` | One page behind a login (one name and password per person). At the top, a box for each workbook: Download, Upload, any upload waiting to be checked or with problems, and earlier versions with **Put it back**. Below, a diagram of every table (`diagram.py`, `diagram.yaml`) showing where its data comes from (the workbooks' blue sheets, the typed-in orange sheets, or a download), each table in its sheet's colour, how the tables join up by Catchment ID, and each table's columns and sheets when clicked. Any table can be downloaded as Excel from there. An upload's preview is its own page. Made from `schema.yaml` each time it's opened. A **Publish** button at the top rebuilds the dashboards, and says how many uploads have been approved since the last publish. Runs with `docker compose up -d`. |
 | **Publish step and dashboard** | `backend/catalyst/publish/`, `published/` | Writes each location's dashboard as plain web pages, laid out like the original (`Reference/ReferenceImages`), with four views chosen by cards across the top of every page. **Waterbody Dashboard:** River Status, EA Data, Land Use Data and Sewerage Data, one waterbody at a time (the Overview tab is built but switched off). **Catchment Dashboard:** the whole location on one big map, with its panels over it, and a page per operational catchment. **Intervention Management:** its five focus areas as on the North Devon Biosphere's pages (Critical Path, Unit Cost of Interventions, Intervention Summary, Interventions Detail with a page per intervention, Community Action). **Catchment Insights:** its eight focus areas' questions, as on the North Devon Biosphere's pages, from a file (`publish/content/north-devon/catchment-insights.yaml`) rather than the database. Every panel now has a table. Previewed at <http://localhost:8080>. |
 | **Input for AI** (20 November 2026) | `backend/catalyst/admin/ai_input.py` | At the bottom of the admin page: choose a waterbody and **Download input for AI** gives one text file (`AI input - <waterbody> - <date>.txt`) to give an AI chat, so it can write the waterbody's River Status Text. It has the waterbody's current River Status Text, a summary worked out by the dashboard's own code (status, failing elements, RNAGs, risk tiles, ranking), and its rows in every data table about catchments, then the same for the waterbodies that flow straight into it and the one it flows straight into. Only reads the database. <http://localhost:8000/admin/ai-input?catchment=<ID>>. |
 | **Numbered screenshots** (18 November 2026) | `backend/catalyst/admin/screenshots/`, `diagram.yaml` (`numbers`) | Every table on the dashboards has a number (1 Catchments to 24 Locations, in the diagram's order, top to bottom; renumbered 20 November 2026 when the Waterbody Lookup's five tables became one, 13), on its box on the admin page. Screenshots of each dashboard page (the four Waterbody Dashboard tabs, the Catchment Dashboard, Intervention Management's five focus areas and Catchment Insights) have each part numbered with its table's number, at <http://localhost:8000/admin/screenshots>: just the screenshots and one sentence saying the table's box on Your data has the same number (the list of tables under each screenshot was taken off 20 November 2026, as too wordy; `screenshots.json` still records what each number is). Taken by `take.mjs` (Node and a headless Chromium, outside Docker: see its README), which reads the numbers from the admin page. A test fails if a number in `diagram.yaml` no longer matches the screenshots. |
 | **Seven dashboard ideas** (18 November 2026) | `published/north-devon-ideas/`, [DASHBOARD-IDEAS-PLAN.md](DASHBOARD-IDEAS-PLAN.md) | Seven differently designed versions of the North Devon dashboard, for choosing a design: a map, a story, a league table, questions, a river network diagram, cause and effect, and a timeline, with a page for choosing between them at <http://localhost:8080/north-devon-ideas/>. Static pages reading one shared data file (`shared/data/north-devon.json`), exported read-only with the publish step's own code and frozen to 18 November 2026. Not made by the publish step and not in git (`published/` isn't tracked), so Publish doesn't change or remove them. |
 | **Dev and live setup** | `docker-compose*.yml`, `.env*.example` | The same commands on your machine and on the live server. Only the settings differ. |
-| **Tests** | `backend/tests/` | Cover the schema tool, the importers, the Excel uploads, the admin page (and its diagram) and the publish step. |
+| **Tests** | `backend/tests/` | Cover the schema tool, the importers, the workbooks (made, uploaded, downloaded; their formulas give the figures the old Python did, kept in `tests/fixtures/workbook/`), the admin page (and its diagram) and the publish step. |
 
 ### Tables so far
 
@@ -58,33 +64,33 @@ and optional extras are kept self-contained so they're easy to remove.
 |---|---|---|---|
 | `catchments` | Core | Every EA river waterbody: details, outline, river line, area, length, upstream/downstream IDs. Filled only by the importer. | 92 (every North Devon river) |
 | `locations` | Core | ID, name, and the list of catchment IDs | 1 (North Devon, with the 92 catchments) |
-| `datasets` | Core, Excel | The text in each "i" button: one row per data table that has one (table name, text) | 7 |
-| `uploads` | Core | Every upload: the table or source file it was for (`uploaded_to`), its file name and the file itself (since 20 November 2026), who, when, status, rows added / changed / deleted (and each table's, for a source file) | 46 |
+| `datasets` | Core, typed in (Catchment data) | The text in each "i" button: one row per data table that has one (table name, text) | 7 |
+| `uploads` | Core | Every upload: the workbook it was (`uploaded_to`; before 3 December 2026, the table or source file), its file name and the file itself (since 20 November 2026), who, when, status, rows added / changed / deleted (and each table's) | 48 |
 | `publishes` | Core | Every publish of the dashboards: when, and who (empty for the publish command) | 5 |
 | `ea_classifications` | Data, EA | The EA's status for each classification item and year (2009 to 2022), per catchment | 27,294 |
 | `ea_rnags` | Data, EA | The EA's reasons for not achieving good: element, activity, sector | 513 |
 | `storm_overflows` | Data, EA | Each storm overflow's spills (hours, count) per year, 2021 to 2025, with its location | 755 (about 150 overflows into 57 catchments) |
 | `river_obstacles` | Data, River Obstacles | Weirs, culverts, fords and so on, with their location | 423 (in 80 catchments) |
 | `postcodes` | Data, Ordnance Survey | Each postcode whose centre is inside a catchment, for the postcode search | 5,104 (in all 92) |
-| `ea_scores` | Data, source file (EA classification facts) | The measured values behind the EA's statuses (e.g. Fish (EQR) 0.36), per measure and year (2016, 2019, 2022, 2025): EA Data page | 1,704 (all 92) |
-| `ea_thresholds` | Data, source file (EA classification facts) | Poor / Moderate / Good / High thresholds per measure: EA Data page | 1,012 (all 92) |
-| `habitat_land_use` | Data, source file (Natural England habitats) | Area of each habitat type, its % of the catchment's habitat areas, and its relative coverage | 459 (all 92) |
-| `river_status_text` | Data, Excel (written by the North Devon Biosphere) | Why is the river failing?, What is happening now?, the intervention hypothesis and its confidence | 92 |
+| `ea_scores` | Data, worked out (EA classification facts) | The measured values behind the EA's statuses (e.g. Fish (EQR) 0.36), per measure and year (2016, 2019, 2022, 2025): EA Data page | 1,704 (all 92) |
+| `ea_thresholds` | Data, worked out (EA classification facts) | Poor / Moderate / Good / High thresholds per measure: EA Data page | 1,012 (all 92) |
+| `habitat_land_use` | Data, worked out (Catchment data: Natural England habitats) | Area of each habitat type, its % of the catchment's habitat areas, and its relative coverage | 459 (all 92) |
+| `river_status_text` | Data, typed in (Catchment data; written by the North Devon Biosphere) | Why is the river failing?, What is happening now?, the intervention hypothesis and its confidence | 92 |
 | `sewage_overflow_pressure` | Data, EA (with Storm Overflows) | Each catchment's total storm overflow spill hours in the latest year, and the Untreated Sewage tile. (Risk Levels, which held all eight tiles, has gone: each tile is now in the table it's worked out in) | 92 |
-| `esme_risk_levels` | Data, source file (ESME) | The Modification, Runoff, Running Dry, Invasive Species and Overheating tiles, each with ESME's value it's from | 92 |
-| `waterbody_figures` | Data, source file (Waterbody Lookup) | One row per waterbody: the ranking (e.g. 68 for "68/92"); the EA's 2025 ecological class, which the Catchment Data Explorer doesn't have yet (the maps, the 2025 classification and the class counts); the River Information box (catchment area, river length, river system, upstream and downstream rivers, typed names linked where they're catchments); the number of farms (none for Upper East Lyn River); and properties on public (SWW) and private sewerage, private sewerage per ha and its rating (the Sewage (Private) tile). Was five tables until 20 November 2026 | 92 |
-| `livestock` | Data, source file (APHA) | Number of each kind of livestock (or "Less than 5"), its density per km² and density rating | 460 (all 92) |
-| `livestock_pressure` | Data, source file (APHA) | Nitrogen and phosphate load from livestock, and the pressure (the Livestock risk tile) | 92 |
-| `phosphate_sources` | Data, source file (SAGIS) | Each source's % of the phosphate, per year (2025, 2030) | 1,456 (91: none for Bradwell Stream) |
-| `phosphate_point_diffuse` | Data, source file (SAGIS) | The EA's Continuous / Diffuse split of the phosphate, per year: the Sewerage Data page's Source of Phosphate | 364 (91) |
-| `sewerage_improvements` | Data, source file (Water UK's plans) | The water company's planned improvements: site, improvements, completion year, predicted spills | 150 (in 57 waterbodies) |
-| `intervention_types` | Data (by location), Excel | Intervention Management: each type of intervention (12), with its line in the summary table and its Interventions Detail (overview, progress, group headings) | 12 |
-| `intervention_waterbodies` | Data, Excel | Intervention Management: where each type of intervention is needed, with its size, cost, funding, delivery and lead | 293 (in 83 waterbodies) |
-| `intervention_unit_costs` | Data (by location), Excel | Intervention Management: the indicative cost of each type of intervention | 12 |
-| `location_text` | Data (by location), Excel | One row per location: the Catchment Dashboard's three texts, the Sewerage Data page's two explanations, the text under each dashboard (with its sections), and Intervention Management's four texts (Critical Path, the Unit Cost purpose, the Summary's introduction, Community Action) | 1 |
+| `esme_risk_levels` | Data, worked out (Catchment data: ESME) | The Modification, Runoff, Running Dry, Invasive Species and Overheating tiles, each with ESME's value it's from | 92 |
+| `waterbody_figures` | Data, worked out (Catchment data: Waterbody Lookup) | One row per waterbody: the ranking (e.g. 68 for "68/92"); the EA's 2025 ecological class, which the Catchment Data Explorer doesn't have yet (the maps, the 2025 classification and the class counts); the River Information box (catchment area, river length, river system, upstream and downstream rivers, typed names linked where they're catchments); the number of farms (none for Upper East Lyn River); and properties on public (SWW) and private sewerage, private sewerage per ha and its rating (the Sewage (Private) tile). Was five tables until 20 November 2026 | 92 |
+| `livestock` | Data, worked out (Catchment data: APHA) | Number of each kind of livestock (or "Less than 5"), its density per km² and density rating | 460 (all 92) |
+| `livestock_pressure` | Data, worked out (Catchment data: APHA) | Nitrogen and phosphate load from livestock, and the pressure (the Livestock risk tile) | 92 |
+| `phosphate_sources` | Data, worked out (Catchment data: SAGIS) | Each source's % of the phosphate, per year (2025, 2030) | 1,456 (91: none for Bradwell Stream) |
+| `phosphate_point_diffuse` | Data, worked out (Catchment data: SAGIS) | The EA's Continuous / Diffuse split of the phosphate, per year: the Sewerage Data page's Source of Phosphate | 364 (91) |
+| `sewerage_improvements` | Data, worked out (Catchment data: Water UK's plans) | The water company's planned improvements: site, improvements, completion year, predicted spills | 150 (in 57 waterbodies) |
+| `intervention_types` | Data (by location), typed in (Catchment data) | Intervention Management: each type of intervention (12), with its line in the summary table and its Interventions Detail (overview, progress, group headings) | 12 |
+| `intervention_waterbodies` | Data, typed in (Catchment data) | Intervention Management: where each type of intervention is needed, with its size, cost, funding, delivery and lead | 293 (in 83 waterbodies) |
+| `intervention_unit_costs` | Data (by location), typed in (Catchment data) | Intervention Management: the indicative cost of each type of intervention | 12 |
+| `location_text` | Data (by location), typed in (Catchment data) | One row per location: the Catchment Dashboard's three texts, the Sewerage Data page's two explanations, the text under each dashboard (with its sections), and Intervention Management's four texts (Critical Path, the Unit Cost purpose, the Summary's introduction, Community Action) | 1 |
 
-`catchments`, the four EA / River Obstacles tables and `postcodes` are filled by importers; the rest of the
-data tables by Excel upload.
+`catchments`, the four EA / River Obstacles tables and `postcodes` are filled by importers (with Sewage Overflow
+Pressure, worked out by the storm overflow importer); the rest of the data tables by the two workbooks.
 
 **Every Excel table now has the real data** (12 November 2026, uploads 21 to 34), from the
 original dashboard's files in `Reference/ReferenceData/Waterbody Scorecards` (not in git). The
@@ -130,6 +136,12 @@ The scripts that built and uploaded the files were one-offs, kept outside the pr
 - **Upstream and downstream are stored as lists of IDs on `catchments`.** Names are looked up there. Estuaries aren't imported yet, so a few won't find a name.
 
 **Filling tables: API, source file or Excel**
+
+*Since 3 December 2026, the two workbooks fill every table that isn't downloaded ([ONE-WORKBOOK-PLAN.md](ONE-WORKBOOK-PLAN.md)),
+so the source files' code (`importers/inputs/`), their Transformation panels and examples, and each Excel table's own
+upload have gone, and `filled_by` is `api` or `workbook`. The points below are how it was decided before then; what
+they say about reading rows, checking values and replacing tables still holds for the workbooks' sheets.*
+
 - **Source files, as the Power BI dashboard read them** (Tom, 18 November 2026: "the inputs on the left
   match the Excel sheets that go into the PowerBI … the transformation layer matches any formulas or stuff
   that Power BI does"). This replaces "an upload is an exact copy of the table" for the tables the Power BI
@@ -482,7 +494,8 @@ database the same, so literally just adding the data")
 - **The live admin login is `tom`** (made with `hash-password`).
 - **Before the DNS record, view it through an SSH tunnel** to the containers (their addresses from `docker inspect … catchment-catalyst-web-1 catchment-catalyst-admin-1`): dashboards at <http://localhost:8081/north-devon/>, admin at <http://localhost:8001/admin>.
 - **SSH from WSL to the VM** works since WSL's own key was added to the VM's `~/.ssh/authorized_keys` (Windows already had its own, different key).
-- **Updating the VM after 20 November 2026: copy the database from the laptop again,** as above. The uploaded files are in the database now (the uploads table's `file` column), so `imports/raw/` no longer needs copying for them, and the admin container no longer mounts `imports/`. The Transformation panels' examples (the uploads table's `examples` column) come with it too. A `git pull` and `schema apply` alone would be refused (the required `file` column can't be added to the VM's existing uploads), which is safe: nothing would change.
+- **Updating the VM after 20 November 2026: copy the database from the laptop again,** as above. The uploaded files are in the database now (the uploads table's `file` column), so `imports/raw/` no longer needs copying for them, and the admin container no longer mounts `imports/`. (The uploads table's `examples` column, the Transformation panels' examples, was dropped on 3 December 2026: see
+  ONE-WORKBOOK-PLAN.md's "Notes for the live server" for the update after that.) A `git pull` and `schema apply` alone would be refused (the required `file` column can't be added to the VM's existing uploads), which is safe: nothing would change.
 - **Still to do:** nightly backups (until then, the only copy of the live data is `backups/catalyst.dump` on the laptop, as of 12 November) and OPERATING.md §2 and §3. **To start again on the VM:** `docker compose down` in the folder first, then `sudo rm -rf /opt/catchment-catalyst` (the database is in `db-data/`, so nothing is left elsewhere apart from Docker images).
 - **The dashboards can be embedded** in another site, such as Smart Biosphere's (no `X-Frame-Options`). The admin page can't be.
 
@@ -519,13 +532,20 @@ database the same, so literally just adding the data")
 
 ## Suggested next steps
 
-- **Next: [ONE-WORKBOOK-PLAN.md](ONE-WORKBOOK-PLAN.md)** (agreed with Tom, 2 December 2026, not started). One
-  master Excel 365 workbook replaces every source-file and Excel-table upload: blue inputs, green outputs
-  worked out by formulas, orange typed-in tables, grey downloaded data. The EA classification facts get a second
-  workbook set out the same way. It's run in four parts, A to D, each started by Tom ("Do part A of
-  ONE-WORKBOOK-PLAN.md"), with Claude stopping only where the plan says. Part A's step 1 proves the server can
-  fill in the grey sheets without damaging the workbook. Excel 365 can be run from WSL (`powershell.exe`, the plan's "Excel on this machine"),
-  so Claude checks the files in Excel itself.
+- **[ONE-WORKBOOK-PLAN.md](ONE-WORKBOOK-PLAN.md): all four parts done** (2 and 3 December 2026). Two Excel 365
+  workbooks, Catchment data and EA classification facts, fill every table that isn't downloaded: blue sheets for
+  the files we're sent, yellow working, green tables worked out by formulas, orange typed-in tables, grey
+  downloaded data. Each has a box on the admin page (Download, Upload, earlier versions with **Put it back**), and
+  the diagram is drawn from their sheets. Part D took out the old uploads, one per source file or table, with the
+  source files' Python and the Transformation panels; the old uploads stay in the uploads table as history. Excel
+  365 can be run from WSL (`powershell.exe`, the plan's "Excel on this machine"), so Claude checks the files in
+  Excel itself, with `backend/catalyst/importers/workbook/excel/check`. **Still to do:**
+  1. Tom uploads `EA classification facts - first.xlsx` (in his Downloads) in its box, checks the preview (two EA
+     Scores change by 0.001: Excel rounds 1.0275 up, as it should) and approves it. The Catchment data workbook is
+     approved (uploads 47 and 48).
+  2. Commit (nothing is yet: the deleted files show as deleted in `git status`).
+  3. Put it on the test VM: the new code and a copy of this database, with the commands in the plan's "Notes for
+     the live server" (at its end). XlsxWriter is new in `requirements.txt`, so the images need rebuilding.
 - **[BUG-REPORT.md](BUG-REPORT.md) (our code): done** (19 November 2026). C1 to C15 are fixed, except C7, which
   waits for the North Devon Biosphere to say whether the EA has corrected Lower River Lew's and Upper River Mere's
   phosphate. Not committed yet, and not published locally (press Publish to see C1, C9 and C13 on the dashboard).
@@ -538,17 +558,15 @@ database the same, so literally just adding the data")
    with its open points at the end). Every Power BI source file the dashboard needs is now a "Source file" on the
    admin page, with the Power BI's formulas as its transformation; their real files were uploaded and approved
    locally (uploads 39 to 45), `importer storm-overflows` run, and the local preview published. Backups from just
-   before each step are in `backups/` (`before-*-2026-11-18.dump`). Not committed yet. **To put it on the test
-   VM:** the new code (rebuilt: `xlrd` was added), `schema apply --allow-data-loss` (drops `risk_levels` and
-   `phosphate_sources.discharge`), the seven files uploaded on the admin page there (Waterbody Lookup, APHA,
-   ESME, habitat, SAGIS, Water UK's plans, EA classification facts; River Status Text is an Excel table, already filled), `importer
-   storm-overflows`, then Publish.
+   before each step are in `backups/` (`before-*-2026-11-18.dump`). **Since replaced by the workbooks**
+   (3 December 2026, ONE-WORKBOOK-PLAN.md), which work them out with the same formulas in Excel; the test VM gets
+   them with a copy of the database (the plan's "Notes for the live server").
 1. **Choose a design from the seven ideas** at <http://localhost:8080/north-devon-ideas/> (built 18 November 2026, [DASHBOARD-IDEAS-PLAN.md](DASHBOARD-IDEAS-PLAN.md)), or a mix of them. Once one is picked, the next job is changing the publish step (`backend/catalyst/publish/`) to produce it. To see newer data in them before then, export the data again (the plan's section 3).
 2. **Look over the four views at <http://localhost:8080>** (published 13 November 2026, with the real data and the postcode search), then put the postcode search on the test VM (see "The postcode search").
 3. **Decide the open questions the data raised:** the interventions layout, the operational catchment texts and the EA's Point / Diffuse figures (Open questions). In December 2026, check the Catchment Data Explorer for the 2025 classifications and re-run `importer classifications`.
 4. **Finish the demo on the shared test VM:** deployed 12 November 2026, waiting for the DNS record. Once it's in, check the address, then set up nightly backups and fill in OPERATING.md §2 and §3.
 5. **Answers for Catchment Insights,** as they're written (in its content file), and the TBC focus areas' questions; move them into the database if they're to be edited on the admin page.
-6. **Move the original's rules into the code** (risk levels, density ratings, relative coverage), so new data needs only its raw figures uploading: under way as the source files ([POWERBI-INPUTS-PLAN.md](POWERBI-INPUTS-PLAN.md)). Livestock's are done.
+6. **Move the original's rules into the code** (risk levels, density ratings, relative coverage), so new data needs only its raw figures uploading: done, as the source files ([POWERBI-INPUTS-PLAN.md](POWERBI-INPUTS-PLAN.md)), and since 3 December 2026 as the workbooks' formulas ([ONE-WORKBOOK-PLAN.md](ONE-WORKBOOK-PLAN.md)).
 7. **Have GitHub run the tests on every push** (offered, not yet agreed).
 8. **More from the EA, if wanted:** the Catchment Data Explorer also has `objectives` (target status and date per item), `investigations` and `site-classifications` (monitoring sites) per management catchment.
 

@@ -1,37 +1,40 @@
 """The admin page's web pages.
 
-    /admin                            every table, as a diagram (see diagram.py). Click a
-                                      table to see its columns and download it. Each source
-                                      file and each Excel table has its own upload on the left
+    /admin                            a box for each workbook (download, upload, any upload
+                                      waiting, earlier versions), then every table, as a
+                                      diagram (see diagram.py), from the workbooks' sheets.
+                                      Click a table to see its columns and download it
     /admin#<table>                    the diagram with a table's details open
-    /admin#upload-<table or input>    ...or with an Excel table's or a source file's upload open
+    /admin#from-<table>               ...or with where its data comes from open (its blue sheet,
+                                      the typed-in sheets, or its download)
+    /admin#workbook-<name>            ...or at a workbook's box
     /admin/tables/<table>/download    any table as an Excel file
-    /admin/tables/<table>/example     the real data shown in its Transformation panel, as JSON (see examples.py)
-    /admin/tables/<table>/upload      upload an edited copy (Excel tables only)
-    /admin/inputs/<input>/upload      upload a source file as it came (see catalyst.importers.inputs)
-    /admin/uploads/<id>               preview what an upload will change; approve or cancel
+    /admin/workbooks/<name>/download  a workbook: the master, with its downloaded data filled in again
+    /admin/workbooks/<name>/upload    upload a workbook (see catalyst.importers.workbook)
+    /admin/uploads/<id>               preview what an upload will change; approve or cancel (or, for
+                                      one from before the workbooks, what it did)
+    /admin/uploads/<id>/refilled      an uploaded workbook with today's downloaded data, when it was out of date
+    /admin/uploads/<id>/put-back      an earlier approved workbook, to upload again and go back to it
     /admin/publish                    publish the dashboards (the Publish button at the top of /admin)
     /admin/ai-input?catchment=<ID>    a waterbody's data, and its neighbours' up and downstream, as a text file
                                       for an AI to write its River Status Text from (see ai_input.py)
     /admin/screenshots                numbered screenshots of the dashboards: each part's table, by its
                                       number in the diagram (taken by screenshots/take.mjs)
 
-Every page needs a login. Every table can be downloaded. Two kinds can be
-uploaded: tables marked `filled_by: excel` in schema.yaml, as an edited copy of
-the table (see catalyst.importers.excel), and tables marked `filled_by: input`,
-by uploading their source file, which can fill several tables at once (see
-catalyst.importers.inputs). An approved upload is only on the public
-dashboards once someone presses Publish, which runs the publish step (see
-catalyst.publish), so several uploads can be approved, then published at once.
+Every page needs a login. Every table can be downloaded. Every table that isn't
+downloaded by an importer (`filled_by: workbook` in schema.yaml) is filled by
+uploading one of the two workbooks (see catalyst.importers.workbook). (Until
+3 December 2026, each source file and each typed-in table was uploaded on its
+own: those uploads are kept, as history.) An approved upload is only on the
+public dashboards once someone presses Publish, which runs the publish step
+(see catalyst.publish), so several uploads can be approved, then published at once.
 """
 
 from __future__ import annotations
 
 import datetime
-import hashlib
 import json
 import re
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated, Any
 from urllib.parse import quote
@@ -39,7 +42,7 @@ from zoneinfo import ZoneInfo
 
 import sqlalchemy as sa
 from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from geoalchemy2 import Geometry
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -47,17 +50,21 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from catalyst import publish
 from catalyst.db import load_schema
-from catalyst.importers import excel, inputs
+from catalyst.importers import excel
+from catalyst.importers.workbook import download as workbook_download
+from catalyst.importers.workbook import first as workbook_first
+from catalyst.importers.workbook import upload as workbook_upload
+from catalyst.importers.workbook.layout import INPUT_TITLES, WORKBOOKS, Layout, sheet_name
 
-from . import ai_input, diagram, examples, passwords, uploads
+from . import ai_input, diagram, passwords, uploads
 from .settings import Settings
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-MEDIA_TYPES = {".xlsx": XLSX, ".xls": "application/vnd.ms-excel", ".csv": "text/csv"}
-MAX_UPLOAD_MB = 20
+MEDIA_TYPES = {".xlsx": XLSX, ".xls": "application/vnd.ms-excel", ".csv": "text/csv"}  # (source files were .xls and .csv)
+MAX_WORKBOOK_MB = 50  # the EA classification facts workbook is about 20 MB, and grows with each year's facts
 ROWS_SHOWN = 200  # per section of the preview
 PROBLEMS_SHOWN = 50
-RECENT_UPLOADS = 10  # per table
+EARLIER_VERSIONS = 10  # approved workbooks listed in its box, to go back to
 LOGIN_HOURS = 12
 UK = ZoneInfo("Europe/London")
 SCREENSHOTS_DIR = Path(__file__).with_name("screenshots")  # the numbered screenshots, and screenshots.json
@@ -157,8 +164,8 @@ def old_data_map():  # where the diagram used to be
     return RedirectResponse("/admin", 303)
 
 
-def _render_home(request: Request, status_code: int = 200, problems: dict | None = None):
-    """The diagram, with each Excel table's uploads. `problems` are an upload's, shown in its table's details."""
+def _render_home(request: Request, status_code: int = 200, workbook_problems: dict | None = None):
+    """The workbooks' boxes and the diagram. `workbook_problems` are a workbook upload's, shown in its box."""
     state = request.app.state
     schema = state.schema
     try:
@@ -172,17 +179,77 @@ def _render_home(request: Request, status_code: int = 200, problems: dict | None
         raise HTTPException(500, f"The page couldn't be made: {e}") from e
     with state.engine.connect() as conn:
         last = uploads.last_approved(conn, schema)
+        changed = uploads.last_changed(conn, schema)
         for t in model["tables"]:
             t["download"] = _download_details(schema.metadata.tables[t["name"]])
-            if t["name"] in schema.excel_tables:
-                t["update"] = _excel_details(conn, state, schema.metadata.tables[t["name"]], last.get(t["name"]))
-        for i in model["inputs"]:
-            i["update"] = _input_details(conn, state, i["name"], last.get(i["name"]))
+            if t["name"] in changed:
+                t["changed_by"] = {"id": changed[t["name"]].id, "when": _day(changed[t["name"]].approved_at),
+                                   "url": f"/admin/uploads/{changed[t['name']].id}"}
+        books = [_workbook_box(conn, state, layout, last, workbook_problems) for layout in WORKBOOKS.values()]
         publishing = _publish_details(conn, schema)
         ai_choices = ai_input.choices(conn, schema)
-    if problems:
-        model["problems"] = problems
-    return _render(request, "home.html", model=model, publishing=publishing, ai_choices=ai_choices, status_code=status_code)
+    return _render(request, "home.html", model=model, workbooks=books, publishing=publishing,
+                   ai_choices=ai_choices, status_code=status_code)
+
+
+def _workbook_box(conn: sa.Connection, state, layout: Layout, last: dict[str, sa.Row], problems: dict | None) -> dict:
+    """What a workbook's box says: its sheets, the master (the last approved), any upload waiting to be checked
+    or whose downloaded data was out of date, the problems with one just uploaded, and the earlier versions."""
+    schema = state.schema
+    made = uploads.recent(conn, schema, layout.name, limit=None)  # newest first, approved or not (without their files)
+    approved = sorted((u for u in made if u.status == uploads.APPROVED), key=lambda u: (u.approved_at, u.id), reverse=True)
+    master = approved[0] if approved else None
+    latest = made[0] if made else None
+    return {
+        "name": layout.name,
+        "title": layout.title,
+        "summary": layout.summary,
+        "colours": layout.colours(schema),
+        "download_url": f"/admin/workbooks/{layout.name}/download",
+        "upload_url": f"/admin/workbooks/{layout.name}/upload",
+        "master": {
+            "id": master.id, "file": master.file_name, "who": master.uploaded_by, "when": _when(master.approved_at),
+            "url": f"/admin/uploads/{master.id}", "file_url": f"/admin/uploads/{master.id}/file",
+            "size": _megabytes(uploads.size(conn, schema, master.id)),
+        } if master else None,
+        # Before any is approved, the download is made from each input's last approved file, from before the
+        # workbooks: one never uploaded here stops it (as Water UK's plans here).
+        "missing": [] if master else list(dict.fromkeys(_input_title(i.input) for i in layout.inputs if i.input not in last)),
+        "waiting": [
+            {"id": u.id, "file": u.file_name, "who": u.uploaded_by, "when": _when(u.uploaded_at),
+             "url": f"/admin/uploads/{u.id}", "changes": _changed_sheets(schema, u.changes)}
+            for u in made if u.status == uploads.PREVIEW
+        ],
+        "out_of_date": {
+            "id": latest.id, "file": latest.file_name, "who": latest.uploaded_by, "when": _when(latest.uploaded_at),
+            "url": f"/admin/uploads/{latest.id}", "refilled_url": f"/admin/uploads/{latest.id}/refilled",
+        } if latest is not None and latest.status == uploads.OUT_OF_DATE else None,
+        "problems": problems if problems and problems["workbook"] == layout.name else None,
+        "earlier": [
+            {"id": u.id, "file": u.file_name, "who": u.uploaded_by, "when": _day(u.approved_at),
+             "url": f"/admin/uploads/{u.id}", "file_url": f"/admin/uploads/{u.id}/file",
+             "changed": (u.rows_added or 0) + (u.rows_changed or 0) + (u.rows_removed or 0),
+             "put_back_url": f"/admin/uploads/{u.id}/put-back" if u is not master else None}
+            for u in approved[:EARLIER_VERSIONS]
+        ],
+        "more_earlier": max(len(approved) - EARLIER_VERSIONS, 0),
+    }
+
+
+def _changed_sheets(schema, changes: dict | None) -> list[str]:
+    """The sheets whose tables an upload changes, with how many rows, e.g. 8 EA Scores (24 rows)."""
+    return [f"{sheet_name(schema, name)} ({_rows(sum(counts))})" for name, counts in (changes or {}).items()
+            if any(counts) and name in schema.metadata.tables]
+
+
+def _input_title(name: str) -> str:
+    return INPUT_TITLES.get(name, name)
+
+
+def _megabytes(size: int) -> str:
+    """e.g. 20 MB, or 4.2 MB."""
+    mb = size / 1024 / 1024
+    return f"{mb:.0f} MB" if mb >= 10 else f"{max(mb, 0.1):.1f} MB"
 
 
 # --- Input for AI (at the bottom of /admin) ----------------------------------------------
@@ -271,43 +338,6 @@ def _left_out_why(columns: list[sa.Column]) -> str | None:
     return "; ".join(why) or None
 
 
-def _excel_details(conn: sa.Connection, state, table: sa.Table, last: sa.Row | None) -> dict:
-    """What a table's details need for downloading it, uploading it, and its recent uploads."""
-    return {
-        "download_url": f"/admin/tables/{table.name}/download",
-        "upload_url": f"/admin/tables/{table.name}/upload",
-        "key": excel.key_columns(table),
-        **_recent_uploads(conn, state, table.name, last),
-    }
-
-
-def _input_details(conn: sa.Connection, state, name: str, last: sa.Row | None) -> dict:
-    """What a source file's upload needs: where to upload it, and its recent uploads."""
-    return {"upload_url": f"/admin/inputs/{name}/upload", **_recent_uploads(conn, state, name, last)}
-
-
-def _recent_uploads(conn: sa.Connection, state, uploaded_to: str, last: sa.Row | None) -> dict:
-    return {
-        "last": {"when": _when(last.approved_at), "who": last.uploaded_by, "file": last.file_name,
-                 "file_url": f"/admin/uploads/{last.id}/file"} if last else None,
-        "recent": [
-            {
-                "id": u.id,
-                "when": _when(u.uploaded_at),
-                "who": u.uploaded_by,
-                "file": u.file_name,
-                "file_url": f"/admin/uploads/{u.id}/file",
-                "url": f"/admin/uploads/{u.id}",
-                "status": u.status,
-                "added": u.rows_added,
-                "changed": u.rows_changed,
-                "removed": u.rows_removed,
-            }
-            for u in uploads.recent(conn, state.schema, uploaded_to, RECENT_UPLOADS)
-        ],
-    }
-
-
 # --- Tables ----------------------------------------------------------------------
 
 def any_table(request: Request, table_name: str, user: User) -> sa.Table:
@@ -320,19 +350,9 @@ def any_table(request: Request, table_name: str, user: User) -> sa.Table:
 AnyTable = Annotated[sa.Table, Depends(any_table)]
 
 
-def excel_table(request: Request, table_name: str, user: User) -> sa.Table:
-    schema = request.app.state.schema
-    if table_name not in schema.excel_tables:
-        raise HTTPException(404, "There's no table by that name that can be uploaded here.")
-    return schema.metadata.tables[table_name]
-
-
-ExcelTable = Annotated[sa.Table, Depends(excel_table)]
-
-
 @router.get("/tables/{table_name}")
-def table_page(table: ExcelTable):  # each Excel table's own page, before the diagram had its details
-    return RedirectResponse(_upload_panel(table.name), 303)
+def table_page(table: AnyTable):  # each Excel table's own page, before the diagram had its details
+    return RedirectResponse(f"/admin#{table.name}", 303)
 
 
 @router.get("/tables/{table_name}/download")
@@ -348,116 +368,107 @@ def download(request: Request, table: AnyTable):
     )
 
 
-@router.get("/tables/{table_name}/example")
-def table_example(request: Request, table: AnyTable):
-    """The real data in a source file's or Excel table's Transformation panel: from its last approved file, as kept
-    with its upload, or made from the file now if it wasn't kept (an upload before examples were) or the formulas'
-    words have changed since."""
+def _upload_panel(uploaded_to: str) -> str:
+    """The admin page, at the workbook's box (or at the top, for an upload from before the workbooks)."""
+    return f"/admin#workbook-{uploaded_to}" if uploaded_to in WORKBOOKS else "/admin"
+
+
+# --- Workbooks -------------------------------------------------------------------
+
+def workbook_layout(request: Request, name: str, user: User) -> Layout:
+    if name not in WORKBOOKS:
+        raise HTTPException(404, "There's no workbook by that name.")
+    return WORKBOOKS[name]
+
+
+WorkbookLayout = Annotated[Layout, Depends(workbook_layout)]
+
+
+@router.get("/workbooks/{name}/download")
+def download_workbook(request: Request, user: User, layout: WorkbookLayout):
+    """The master (the last approved upload of the workbook), with its grey sheets filled in again from today's
+    data. Before any is approved, the first workbook, made from the inputs' last approved files."""
     state = request.app.state
-    schema = state.schema
-    fill = table.info.get("filled_by")
-    if fill not in {"input", "excel"}:
-        raise HTTPException(404, "Only a source file's or an Excel table's example is made from its file.")
-    uploaded_to = table.info["input"] if fill == "input" else table.name
-    steps = list(inputs.INPUTS[uploaded_to].table_steps(table.name)) if fill == "input" else []
     with state.engine.connect() as conn:
-        last = uploads.last_approved(conn, schema).get(uploaded_to)
-        kept = (uploads.examples(conn, schema, last.id) or {}).get(table.name) if last else None
-    if last is None:
-        what = inputs.INPUTS[uploaded_to].title if fill == "input" else "Excel"
-        return JSONResponse({"missing": f"No {what} file approved yet, so no example.",
-                             "out": _first_rows(state, table)})
-    if examples.out_of_date(kept, steps):
-        try:
-            with state.engine.begin() as conn:
-                made = examples.make(conn, schema, uploaded_to, uploads.file(conn, schema, last.id), last.file_name)
-                uploads.keep_examples(conn, schema, last.id, made)
-        except excel.UploadError:
-            return JSONResponse({"missing": f"The last approved file, {last.file_name}, can't be read as the table is "
-                                            "now, so no example.", "out": _first_rows(state, table)})
-        kept = made.get(table.name)
-    return JSONResponse({
-        **examples.shown(kept or {}, steps),
-        "file": last.file_name, "when": _when(last.approved_at), "upload_url": f"/admin/uploads/{last.id}",
-        "file_url": f"/admin/uploads/{last.id}/file",
-    })
+        master = workbook_upload.last_approved(conn, layout)
+        if master is not None:
+            data = workbook_download.refilled(conn, state.schema, layout, uploads.file(conn, state.schema, master.id),
+                                              made_from_upload=master.id)
+        else:
+            try:
+                data = workbook_first.make(conn, state.schema, layout=layout)
+            except workbook_first.MissingInput as e:
+                raise HTTPException(409, f"The first {layout.title} workbook can't be made here, because "
+                                         f"{_input_title(e.sheet.input)} was never uploaded here. Upload a "
+                                         f"{layout.title} workbook instead.")
+    return Response(data, media_type=XLSX, headers={"Content-Disposition": _attachment(f"{layout.title}.xlsx")})
 
 
-def _first_rows(state, table: sa.Table) -> dict:
-    """A table's first few rows, as an example's `out`, for a table with no file to make one from."""
-    columns = excel.downloadable_columns(table)
-    with state.engine.connect() as conn:
-        rows = conn.execute(sa.select(*columns).order_by(*table.primary_key.columns).limit(examples.ROWS)).all()
-        total = _count(conn, table)
-    return {"columns": [c.name for c in columns], "rows": [[examples.plain(v) for v in row] for row in rows],
-            "example": [], "total": total}
-
-
-@router.post("/tables/{table_name}/upload")
-def upload(request: Request, user: User, table: ExcelTable, file: Annotated[UploadFile | None, File()] = None):
-    return _upload(request, user, table.name, file)
-
-
-def source_input(request: Request, input_name: str, user: User) -> inputs.Input:
-    if input_name not in inputs.INPUTS or input_name not in request.app.state.schema.input_tables.values():
-        raise HTTPException(404, "There's no source file by that name that can be uploaded here.")
-    return inputs.INPUTS[input_name]
-
-
-SourceInput = Annotated[inputs.Input, Depends(source_input)]
-
-
-@router.post("/inputs/{input_name}/upload")
-def upload_source_file(request: Request, user: User, source: SourceInput, file: Annotated[UploadFile | None, File()] = None):
-    return _upload(request, user, source.name, file)
-
-
-def _upload(request: Request, user: str, uploaded_to: str, file: UploadFile | None):
-    """Read an upload for a table or a source file, and keep it for its preview if it changes anything."""
+@router.post("/workbooks/{name}/upload")
+def upload_workbook(request: Request, user: User, layout: WorkbookLayout, file: Annotated[UploadFile | None, File()] = None):
+    """Check a workbook and keep it for its preview, even if it changes no table: approving it makes it the master.
+    One whose downloaded data is out of date is kept too, so it can be given back with today's."""
     state = request.app.state
     if file is None or not file.filename:
-        return _upload_problems(request, uploaded_to, None, ["Choose a file to upload."])
-    data = file.file.read(MAX_UPLOAD_MB * 1024 * 1024 + 1)
-    if len(data) > MAX_UPLOAD_MB * 1024 * 1024:
-        problems = [f"The file is bigger than {MAX_UPLOAD_MB} MB, which is too big to upload here."]
-        return _upload_problems(request, uploaded_to, file.filename, problems)
-    same = f"{file.filename} is the same as {{tables}}, so there's nothing to change."
-    return _keep_for_preview(request, user, uploaded_to, file.filename, data, same)
-
-
-def _keep_for_preview(request: Request, user: str, uploaded_to: str, file_name: str, data: bytes, same: str):
-    """Compare a file with the table(s) it fills, and keep it as an upload to preview if it changes anything.
-    `same` is the message if it doesn't, with {tables} for "the table" or "the tables it fills"."""
-    state = request.app.state
+        return _workbook_problems(request, layout, None, ["Choose a file to upload."])
+    data = file.file.read(MAX_WORKBOOK_MB * 1024 * 1024 + 1)
+    if len(data) > MAX_WORKBOOK_MB * 1024 * 1024:
+        return _workbook_problems(request, layout, file.filename,
+                                  [f"The file is bigger than {MAX_WORKBOOK_MB} MB, which is too big to upload here."])
     try:
         with state.engine.begin() as conn:
-            changes = _changes(conn, state, uploaded_to, data, file_name)
-            if not changes.has_changes:
-                tables = "the table" if len(changes.comparisons) == 1 else "the tables it fills"
-                request.session["message"] = same.format(tables=tables)
-                return RedirectResponse(_upload_panel(uploaded_to), 303)
-            upload_id = uploads.create(
-                conn, state.schema, uploaded_to, file_name, data, user, changes.rows_in_file, changes.comparisons,
-                source_file=changes.source_file, examples=changes.examples,
-            )
+            try:
+                found = workbook_upload.changes(conn, state.schema, layout, data, summary=False)
+            except workbook_upload.OutOfDate:
+                upload_id = uploads.create(conn, state.schema, layout.name, file.filename, data, user, 0, {},
+                                           status=uploads.OUT_OF_DATE)
+                return RedirectResponse(f"/admin/uploads/{upload_id}", 303)
+            upload_id = uploads.create(conn, state.schema, layout.name, file.filename, data, user, found.rows_in_file,
+                                       found.comparisons)
     except excel.UploadError as e:
-        return _upload_problems(request, uploaded_to, file_name, e.problems)
+        return _workbook_problems(request, layout, file.filename, e.problems)
     return RedirectResponse(f"/admin/uploads/{upload_id}", 303)
 
 
-def _upload_problems(request: Request, uploaded_to: str, file_name: str | None, problems: list[str]):
-    """The diagram again, with the upload open (the table's or the source file's) and the file's problems in it."""
-    return _render_home(request, status_code=422, problems={
-        "uploaded_to": uploaded_to,
+def _workbook_problems(request: Request, layout: Layout, file_name: str | None, problems: list[str]):
+    """The admin page again, with the file's problems in the workbook's box. Nothing has been kept."""
+    return _render_home(request, status_code=422, workbook_problems={
+        "workbook": layout.name,
         "file": file_name,
         "items": problems[:PROBLEMS_SHOWN],
         "more": max(len(problems) - PROBLEMS_SHOWN, 0),
     })
 
 
-def _upload_panel(uploaded_to: str) -> str:
-    """The diagram, with the Excel table's or the source file's upload open."""
-    return f"/admin#upload-{uploaded_to}"
+@router.get("/uploads/{upload_id}/refilled")
+def refilled_upload(request: Request, user: User, upload_id: int):
+    """An uploaded workbook with its downloaded data filled in again from today's: to open, save and upload again."""
+    state = request.app.state
+    with state.engine.connect() as conn:
+        upload = _get_upload(conn, state, upload_id)
+        if upload.uploaded_to not in WORKBOOKS:
+            raise HTTPException(404, f"Upload {upload_id} isn't a workbook.")
+        data = workbook_download.refilled(conn, state.schema, WORKBOOKS[upload.uploaded_to],
+                                          uploads.file(conn, state.schema, upload_id))
+    return Response(data, media_type=XLSX, headers={"Content-Disposition": _attachment(upload.file_name)})
+
+
+@router.get("/uploads/{upload_id}/put-back")
+def put_back(request: Request, user: User, upload_id: int):
+    """An earlier approved workbook, to go back to: as it was approved, but with today's downloaded data, and marked
+    as made from the master (the latest approved), so it can be opened and saved in Excel, then uploaded like a
+    download. Its preview then shows what going back changes."""
+    state = request.app.state
+    with state.engine.connect() as conn:
+        upload = _get_upload(conn, state, upload_id)
+        if upload.uploaded_to not in WORKBOOKS or upload.status != uploads.APPROVED:
+            raise HTTPException(404, f"Upload {upload_id} isn't an approved workbook.")
+        layout = WORKBOOKS[upload.uploaded_to]
+        master = workbook_upload.last_approved(conn, layout)
+        data = workbook_download.refilled(conn, state.schema, layout, uploads.file(conn, state.schema, upload_id),
+                                          made_from_upload=master.id)
+    name = f"{layout.title} (upload {upload_id}).xlsx"
+    return Response(data, media_type=XLSX, headers={"Content-Disposition": _attachment(name)})
 
 
 # --- Uploads ---------------------------------------------------------------------
@@ -467,23 +478,30 @@ def preview(request: Request, user: User, upload_id: int):
     state = request.app.state
     with state.engine.connect() as conn:
         upload = _get_upload(conn, state, upload_id)
-        changes, problems = None, None
-        if upload.status == uploads.PREVIEW:
+        workbook = WORKBOOKS.get(upload.uploaded_to)
+        changes, problems, out_of_date = None, None, False
+        if upload.status == uploads.PREVIEW and workbook is None:
+            problems = [OLD_UPLOAD]
+        elif upload.status in (uploads.PREVIEW, uploads.OUT_OF_DATE):
             try:
-                changes = _kept_changes(conn, state, upload)
+                changes = workbook_upload.changes(conn, state.schema, workbook, uploads.file(conn, state.schema, upload.id))
             except excel.UploadError as e:  # e.g. a catchment it links to has since gone
-                problems = e.problems
+                problems, out_of_date = e.problems, isinstance(e, workbook_upload.OutOfDate)
     tables = state.schema.metadata.tables
     parts = [
-        {"table": tables[name], "comparison": comparison, "key": excel.key_columns(tables[name])}
+        {"table": tables[name], "comparison": comparison, "key": excel.key_columns(tables[name]),
+         "sheet": sheet_name(state.schema, name)}
         for name, comparison in (changes.comparisons.items() if changes else [])
     ]
     return _render(
-        request, "preview.html", upload=upload, changes=changes, parts=parts, problems=problems,
+        request, "preview.html", upload=upload, changes=changes, parts=parts, problems=problems, out_of_date=out_of_date,
         uploaded_to=_uploaded_to_title(state.schema, upload.uploaded_to), back=_upload_panel(upload.uploaded_to),
-        source_file=upload.uploaded_to in inputs.INPUTS,
-        filled=_filled_titles(state.schema, upload), rows_shown=ROWS_SHOWN,
+        workbook=workbook, filled=_filled_titles(state.schema, upload), rows_shown=ROWS_SHOWN,
     )
+
+
+# An upload from before the workbooks, still waiting (none were left when they went, 3 December 2026).
+OLD_UPLOAD = "Only a workbook can be approved now, so cancel this one. Its tables are filled by a workbook."
 
 
 @router.post("/uploads/{upload_id}/approve")
@@ -496,12 +514,20 @@ def approve(request: Request, user: User, upload_id: int, check: Annotated[str, 
             # "Everything approved is on it" is right (see catalyst.publish.run.lock).
             publish.run.lock(conn)
             upload = _get_upload(conn, state, upload_id, for_update=True)
+            if upload.status == uploads.OUT_OF_DATE:
+                request.session["message"] = "This workbook can't be approved, because its downloaded data is out of date."
+                return here
             if upload.status != uploads.PREVIEW:
                 request.session["message"] = f"This upload has already been {upload.status}."
                 return here
-            for name in sorted(_filled(upload.uploaded_to)):  # always in the same order
+            workbook = WORKBOOKS.get(upload.uploaded_to)
+            if workbook is None:
+                request.session["message"] = OLD_UPLOAD
+                return here
+            for name in sorted(workbook.tables(state.schema)):  # always in the same order
                 excel.lock(conn, state.schema.metadata.tables[name])
-            changes = _kept_changes(conn, state, upload)
+            changes = workbook_upload.changes(conn, state.schema, workbook, uploads.file(conn, state.schema, upload.id),
+                                              summary=False)
             if changes.fingerprint != check:
                 request.session["message"] = (
                     f"{'The table has' if len(changes.comparisons) == 1 else 'The tables have'} changed since this "
@@ -511,7 +537,7 @@ def approve(request: Request, user: User, upload_id: int, check: Annotated[str, 
                 return here
             for name, comparison in changes.comparisons.items():
                 excel.replace(conn, state.schema.metadata.tables[name], comparison)
-            uploads.approve(conn, state.schema, upload_id, changes.comparisons, source_file=changes.source_file)
+            uploads.approve(conn, state.schema, upload_id, changes.comparisons)
     except excel.UploadError:
         request.session["message"] = "This file can no longer be used, so nothing has been changed. The problems are below."
         return here
@@ -519,11 +545,11 @@ def approve(request: Request, user: User, upload_id: int, check: Annotated[str, 
         request.session["message"] = f"The database refused the changes, so nothing has been changed. It said: {e.orig}"
         return here
     comparisons = changes.comparisons.values()
-    titles = [_title(state.schema.metadata.tables[name]) for name in changes.comparisons]
     request.session["message"] = (
-        f"Done. {_and(titles)} now {'matches' if len(titles) == 1 else 'match'} {upload.file_name}: "
-        f"{sum(len(c.added) for c in comparisons)} added, {sum(len(c.changed) for c in comparisons)} changed, "
-        f"{sum(len(c.removed) for c in comparisons)} deleted. It will be on the public dashboard once you publish."
+        f"Done. {upload.file_name} is now the {workbook.title} workbook that's downloaded, and "
+        f"its tables match it: {sum(len(c.added) for c in comparisons)} rows added, "
+        f"{sum(len(c.changed) for c in comparisons)} changed, {sum(len(c.removed) for c in comparisons)} deleted. "
+        "It will be on the public dashboard once you publish."
     )
     return RedirectResponse(_upload_panel(upload.uploaded_to), 303)
 
@@ -557,62 +583,28 @@ def _attachment(file_name: str) -> str:
     return f"attachment; filename*=utf-8''{quoted}" if quoted != file_name else f'attachment; filename="{file_name}"'
 
 
-# --- What an upload changes ----------------------------------------------------------
+# --- What an upload fills ------------------------------------------------------------
 
-@dataclass
-class Changes:
-    """What an upload would change: a Comparison for each table it fills, and anything a source file left out."""
-    comparisons: dict[str, excel.Comparison]
-    rows_in_file: int
-    source_file: bool = False
-    notes: list[str] = field(default_factory=list)
-    examples: dict[str, dict] = field(default_factory=dict)  # each table's, for its Transformation panel
-
-    @property
-    def has_changes(self) -> bool:
-        return any(c.has_changes for c in self.comparisons.values())
-
-    @property
-    def fingerprint(self) -> str:
-        """Identifies exactly these changes, to every table (see Comparison.fingerprint)."""
-        parts = sorted(f"{name} {c.fingerprint}" for name, c in self.comparisons.items())
-        return hashlib.sha256("\n".join(parts).encode()).hexdigest()
-
-
-def _changes(conn: sa.Connection, state, uploaded_to: str, data: bytes, file_name: str) -> Changes:
-    """Read a file uploaded to a table or a source file, and compare it with the table(s). Raises UploadError."""
-    schema = state.schema
-    if uploaded_to in inputs.INPUTS:
-        source = inputs.INPUTS[uploaded_to]
-        result = source.run(conn, schema, data, file_name)
-        comparisons = {name: excel.compare(conn, schema.metadata.tables[name], rows) for name, rows in result.tables.items()}
-        made = examples.for_input(conn, schema, source, result)
-        return Changes(comparisons, result.rows_read, source_file=True, notes=result.notes, examples=made)
-    table = schema.metadata.tables[uploaded_to]
-    rows = excel.read_upload(table, data)
-    return Changes({table.name: excel.compare(conn, table, rows)}, len(rows), examples=examples.for_excel(table, rows))
-
-
-def _kept_changes(conn: sa.Connection, state, upload: sa.Row) -> Changes:
-    """Read the kept file again and compare it with the table(s) as they are now."""
-    data = uploads.file(conn, state.schema, upload.id)
-    return _changes(conn, state, upload.uploaded_to, data, upload.file_name)
-
-
-def _filled(uploaded_to: str) -> list[str]:
-    """The tables an upload fills: its source file's, or its own table."""
-    return inputs.INPUTS[uploaded_to].tables if uploaded_to in inputs.INPUTS else [uploaded_to]
+def _filled(schema, upload: sa.Row) -> list[str]:
+    """The tables an upload fills: its workbook's; or, from before the workbooks, its source file's (as its changes
+    say) or its own table."""
+    if upload.uploaded_to in WORKBOOKS:
+        return WORKBOOKS[upload.uploaded_to].tables(schema)
+    return list(upload.changes) if upload.changes else [upload.uploaded_to]
 
 
 def _filled_titles(schema, upload: sa.Row) -> list[str]:
     tables = schema.metadata.tables
-    return [_title(tables[name]) for name in _filled(upload.uploaded_to) if name in tables]
+    return [_title(tables[name]) for name in _filled(schema, upload) if name in tables]
 
 
 def _uploaded_to_title(schema, name: str) -> str:
-    """What an upload was for, by name: a table's title, or a source file's."""
-    if name in inputs.INPUTS:
-        return inputs.INPUTS[name].title
+    """What an upload was for, by name: a workbook's title, or from before the workbooks, a source file's or a
+    table's."""
+    if name in WORKBOOKS:
+        return f"the {WORKBOOKS[name].title} workbook"
+    if name in INPUT_TITLES:
+        return INPUT_TITLES[name]
     tables = schema.metadata.tables
     return _title(tables[name]) if name in tables else name
 
@@ -640,11 +632,13 @@ def publish_dashboards(request: Request, user: User):
 
 
 def _get_upload(conn: sa.Connection, state, upload_id: int, for_update: bool = False) -> sa.Row:
-    """An upload that can still be shown: to a table filled by Excel, or a source file that fills tables."""
+    """An upload that can be shown: a workbook's, or from before the workbooks, a source file's or a table's (if the
+    table's still there)."""
     upload = uploads.get(conn, state.schema, upload_id, for_update=for_update)
     if upload is None or (
-        upload.uploaded_to not in state.schema.excel_tables
-        and upload.uploaded_to not in state.schema.input_tables.values()
+        upload.uploaded_to not in WORKBOOKS
+        and upload.uploaded_to not in INPUT_TITLES
+        and upload.uploaded_to not in state.schema.metadata.tables
     ):
         raise HTTPException(404, f"There's no upload {upload_id}.")
     return upload
@@ -696,6 +690,11 @@ def _when(value: datetime.datetime | None) -> str:
         return ""
     local = value.astimezone(UK)
     return f"{local.day} {local:%b %Y, %H:%M}"
+
+
+def _day(value: datetime.datetime | None) -> str:
+    """e.g. 2 Dec 2026."""
+    return "" if value is None else f"{value.astimezone(UK).day} {value.astimezone(UK):%b %Y}"
 
 
 def _rows(number: int) -> str:

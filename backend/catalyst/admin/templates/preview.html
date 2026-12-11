@@ -1,22 +1,36 @@
 {% extends "base.html" %}
 {% block title %}{{ "Check the changes" if upload.status == "preview" else "Upload " ~ upload.id }}{% endblock %}
 
-{# An upload's preview: what it will add, change and delete in each table it fills (one, for an
-   Excel table; one or more, for a source file), then Approve or Cancel. #}
+{# A workbook upload's preview: what it will add, change and delete in each table it fills (its green
+   and orange sheets), its inputs' rows and any formula that isn't the master's, then Approve or Cancel.
+   An upload from before the workbooks (a table's or a source file's, on its own) is shown as history. #}
+
+{% block head %}
+<style>
+  .red { color: var(--remove); font-weight: 600; }
+  table.rows code { white-space: pre-wrap; word-break: break-word; }
+</style>
+{% endblock %}
+
+{% macro refilled() %}
+<p><a class="button" href="/admin/uploads/{{ upload.id }}/refilled">Get this file with today's downloaded data</a></p>
+<p class="muted">It's {{ upload.file_name }} with its grey sheets filled in again. Open it in Excel, save it and upload it
+  again. Nothing typed in it is lost.</p>
+{% endmacro %}
 
 {% macro more(items) %}
   {% if items | length > rows_shown %}<p class="muted">Showing the first {{ rows_shown }} of {{ items | length }}.</p>{% endif %}
 {% endmacro %}
 
 {% block content %}
-<p class="crumb"><a href="{{ back }}">← Upload {{ "" if source_file else "data to " }}{{ uploaded_to }}</a></p>
+<p class="crumb"><a href="{{ back }}">← {{ "Upload " ~ uploaded_to if workbook else "Your data" }}</a></p>
 <h1>{{ "Check the changes" if upload.status == "preview" else "Upload " ~ upload.id }}</h1>
 <p class="lead">
   <a href="/admin/uploads/{{ upload.id }}/file">{{ upload.file_name }}</a>
-  ({{ upload.rows_in_file | rows }}),
-  uploaded to {{ uploaded_to }} by {{ upload.uploaded_by }},
+  {% if upload.status != "out of date" %}({{ upload.rows_in_file | rows }}{{ " on its green and orange sheets" if workbook else "" }}),{% endif %}
+  uploaded to {{ uploaded_to }}{{ "" if workbook else " on its own, before the workbooks," }} by {{ upload.uploaded_by }},
   {{ upload.uploaded_at | when }}.
-  {% if filled | length > 1 or (filled and filled[0] != uploaded_to) %}It fills {{ filled | and_list }}.{% endif %}
+  {% if not workbook and (filled | length > 1 or (filled and filled[0] != uploaded_to)) %}It filled {{ filled | and_list }}.{% endif %}
 </p>
 
 {% if upload.status == "approved" %}
@@ -28,25 +42,108 @@
 {% elif upload.status == "cancelled" %}
 <p class="card">Cancelled. It didn't change anything.</p>
 
+{% elif upload.status == "out of date" %}
+<div class="problems" role="alert">
+  <h2>This workbook can't be used as it is</h2>
+  {% if problems %}
+  <ul>{% for problem in problems[:50] %}<li>{{ problem }}</li>{% endfor %}</ul>
+  {% else %}
+  <p>Its downloaded data was out of date when it was uploaded. Upload it again to check it.</p>
+  {% endif %}
+</div>
+{% if out_of_date %}{{ refilled() }}{% endif %}
+
 {% elif problems %}
 <div class="problems" role="alert">
   <h2>This file can't be used any more</h2>
-  <p>The tables it fills, or the tables they link to, have changed since it was uploaded:</p>
+  <p>{{ "Something has changed since it was uploaded:" if workbook else "It was uploaded on its own, before the workbooks:" }}</p>
   <ul>{% for problem in problems[:50] %}<li>{{ problem }}</li>{% endfor %}</ul>
 </div>
+{% if out_of_date %}{{ refilled() }}{% endif %}
 <form method="post" action="/admin/uploads/{{ upload.id }}/cancel">
   <button class="button secondary">Cancel this upload</button>
 </form>
 
 {% else %}
-{% for note in changes.notes %}
-<p class="card">{{ note }}</p>
-{% endfor %}
+{% if workbook %}
+<h2>What it changes</h2>
+{% if not changes.has_changes %}
+<p class="message">It doesn't change any table. Approving it makes it the {{ workbook.title }} workbook that's downloaded.</p>
+{% endif %}
+<div class="scroll card">
+  <table class="rows">
+    <thead><tr><th scope="col">Sheet</th><th scope="col" class="num">To add</th><th scope="col" class="num">To change</th>
+      <th scope="col" class="num">To delete</th><th scope="col" class="num">Unchanged</th></tr></thead>
+    <tbody>
+      {% for part in parts %}
+      {% set c = part.comparison %}
+      <tr>
+        <td>{% if c.has_changes %}<a href="#sheet-{{ part.table.name }}">{{ part.sheet }}</a>{% else %}{{ part.sheet }}{% endif %}</td>
+        <td class="num">{{ c.added | length or "" }}</td><td class="num">{{ c.changed | length or "" }}</td>
+        <td class="num">{% if c.removed %}<span class="red">{{ c.removed | length }}</span>{% endif %}</td>
+        <td class="num">{{ "{:,}".format(c.unchanged) }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
 
-{% for part in parts %}
+<h2>Inputs</h2>
+<p class="muted">Each blue sheet's rows, and how many are for one of our waterbodies (they have a Catchment ID){{
+  ", with the last approved workbook's in brackets" if changes.master else "" }}.</p>
+<div class="scroll card">
+  <table class="rows">
+    <thead><tr><th scope="col">Sheet</th><th scope="col" class="num">Rows</th><th scope="col" class="num">For our waterbodies</th>
+      <th scope="col">Headings</th></tr></thead>
+    <tbody>
+      {% for i in changes.inputs %}
+      <tr>
+        <td>{{ i.sheet }}</td>
+        <td class="num">{{ "{:,}".format(i.rows) }}{% if i.before %} <span class="muted">({{ "{:,}".format(i.before.rows) }})</span>{% endif %}</td>
+        <td class="num">{{ "{:,}".format(i.matched) }}{% if i.before %} <span class="muted">({{ "{:,}".format(i.before.matched) }})</span>{% endif %}</td>
+        <td>
+          {% for was, now in i.headings_changed %}
+          <div class="red">{% if was and now %}{{ was }} is now {{ now }}{% elif now %}New: {{ now }}{% else %}Gone: {{ was }}{% endif %}</div>
+          {% else %}<span class="muted">{{ "As before" if i.before else i.headings | length ~ " columns" }}</span>{% endfor %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% if changes.inputs | selectattr("headings_changed") | list %}
+<p class="warning" role="alert"><strong>A heading has changed.</strong> The formulas use each column by where it is, so check
+  the sender hasn't moved or renamed a column before you approve.</p>
+{% endif %}
+
+<h2>Formulas changed</h2>
+{% if not changes.master %}
+<p class="muted">This is the first {{ workbook.title }} workbook uploaded, so there's nothing to compare its formulas with.</p>
+{% elif not changes.formulas %}
+<p class="muted">None. Every formula is as it is in the last approved workbook (upload {{ changes.master }}).</p>
+{% else %}
+<p class="muted">Each column whose formula isn't as it is in the last approved workbook (upload {{ changes.master }}).</p>
+<div class="scroll card">
+  <table class="rows">
+    <thead><tr><th scope="col">Sheet</th><th scope="col">Column</th><th scope="col">Was</th><th scope="col">Now</th></tr></thead>
+    <tbody>
+      {% for f in changes.formulas %}
+      <tr>
+        <td>{{ f.sheet }}</td><td>{{ f.column }}</td>
+        <td>{% if f.before %}<code class="old">{{ f.before }}</code>{% else %}<span class="empty">no formula</span>{% endif %}</td>
+        <td>{% if f.after %}<code class="new">{{ f.after }}</code>{% else %}<span class="empty">no formula</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% endif %}
+
+{% for part in parts if part.comparison.has_changes %}
 {% set c = part.comparison %}
 {% set table = part.table %}
-{% if parts | length > 1 %}<h2 class="part">{{ title(table) }}</h2>{% endif %}
+<h2 class="part" id="sheet-{{ table.name }}">{{ part.sheet }}</h2>
 <div class="stats">
   <div class="stat add"><strong>{{ c.added | length }}</strong> to add</div>
   <div class="stat change"><strong>{{ c.changed | length }}</strong> to change</div>
@@ -54,18 +151,16 @@
   <div class="stat"><strong>{{ c.unchanged }}</strong> unchanged</div>
 </div>
 
-{% if not c.has_changes %}
-<p class="message">{{ "The file is now the same as the table, so there's nothing to change." if parts | length == 1 else "No change to this table." }}</p>
-{% elif c.removed and not c.changed and not c.unchanged %}
+{% if c.removed and not c.changed and not c.unchanged %}
 <p class="warning" role="alert">
-  <strong>This deletes every row that's in {{ "the table" if parts | length == 1 else title(table) }} now</strong> and puts the file's rows in their place.
-  If that isn't what you meant, cancel{{ ", download the table again and make your changes in that copy" if not source_file else " and check the file" }}.
+  <strong>This deletes every row that's in {{ title(table) }} now</strong> and puts the sheet's rows in their place.
+  If that isn't what you meant, cancel and check the workbook.
 </p>
 {% elif c.removed %}
 <p class="warning" role="alert">
   <strong>{{ c.removed | length | rows }} will be deleted,</strong> because {{ "it's" if c.removed | length == 1 else "they're" }}
-  in the table but not in the file. If you didn't mean to delete {{ "it" if c.removed | length == 1 else "them" }},
-  cancel{{ ", download the table again and make your changes in that copy" if not source_file else " and check the file" }}.
+  in the table but not on the sheet. If you didn't mean to delete {{ "it" if c.removed | length == 1 else "them" }},
+  cancel and check the workbook.
 </p>
 {% endif %}
 
@@ -132,15 +227,13 @@
 {% endif %}
 {% endfor %}
 
-<p class="muted">"Row" is the row number in your {{ "file" if source_file else "Excel file" }}{{ " that each row was worked out from" if source_file else "" }}.</p>
+{% if changes.has_changes %}<p class="muted">"Row" is the row number on the sheet.</p>{% endif %}
 
 <div class="actions">
-  {% if changes.has_changes %}
   <form method="post" action="/admin/uploads/{{ upload.id }}/approve">
     <input type="hidden" name="check" value="{{ changes.fingerprint }}">
-    <button class="button">Approve and update {{ "the table" if parts | length == 1 else "the tables" }}</button>
+    <button class="button">{{ "Approve and update the tables" if changes.has_changes else "Approve" }}</button>
   </form>
-  {% endif %}
   <form method="post" action="/admin/uploads/{{ upload.id }}/cancel">
     <button class="button secondary">Cancel</button>
   </form>
