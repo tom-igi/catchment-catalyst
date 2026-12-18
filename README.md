@@ -100,7 +100,7 @@ Each table is filled in one way, set by `filled_by` in `schema.yaml`:
 | `filled_by` | How | Tables so far |
 |---|---|---|
 | `api` | An importer downloads the data from an outside service (`backend/catalyst/importers/api/`) | Catchments, EA Classifications, EA Reasons for Not Achieving Good, Storm Overflows, River Obstacles, Postcodes |
-| `input` | Someone uploads a source file as it came, in the admin page; its data goes into its tables as it came (`backend/catalyst/importers/inputs/`) | Livestock (from APHA's livestock data); Waterbody Figures (from the Waterbody Lookup); ESME Indicators (from ESME); Habitat & Land Use (from Natural England's habitats); Phosphate Sources, Phosphate Continuous and Diffuse (from SAGIS); Sewerage Improvements (from Water UK's storm overflow plans); EA Facts (from the EA's classification facts); EA Latest Classes (from the EA's latest classification for all of England) |
+| `input` | Someone uploads a source file as it came, in the admin page; its data goes into its tables as it came (`backend/catalyst/importers/inputs/`) | Livestock (from APHA's livestock data); Waterbody Figures (from the Waterbody Lookup); ESME Indicators (from ESME); Habitat & Land Use (from Natural England's habitats); Phosphate Sources, Phosphate Continuous and Diffuse (from SAGIS); Sewerage Improvements (from Water UK's storm overflow plans); EA Facts (from the EA's classification facts); EA Latest Classes (from the EA's latest classification for all of England); Treatment Works (from SWW's phosphate permits); EA Inspection Figures and EA Inspection Actions (from the EA's inspections of farms, which are by operational catchment, so each row goes to every location with a waterbody in it) |
 | `excel` | Someone uploads an Excel file in the table's layout, in the admin page (`backend/catalyst/importers/excel/`) | Datasets, the rules (Rating Bands, Rating Values, Livestock Factors, EA Measures, Ranking Points), River Status Text, Location Text and Intervention Management's three tables |
 
 ### Where the figures are worked out
@@ -109,8 +109,9 @@ Each table is filled in one way, set by `filled_by` in `schema.yaml`:
 2026). The database holds the data as it came, or as typed in, and the publish step works out everything the dashboards show from it: the
 ranking, every rating and Risk Levels tile, the EA Data page's values, thresholds and statuses (and in
 2025, a year the EA's Catchment Data Explorer doesn't have yet, its groups' statuses, as the original did),
-each habitat's share, private sewerage per hectare, the Catchment Dashboard's totals and the
-Intervention Summary's counts and costs.
+each habitat's share, private sewerage per hectare, the phosphate estimated to come from treatment works,
+each works' current phosphate limit and the priority flags (Sewerage Data), which of the EA Inspections tab's
+tables each figure goes in, the Catchment Dashboard's totals and the Intervention Summary's counts and costs.
 
 The numbers it works them out with are the **rules**, typed in like any Excel table (the Rules
 block of the admin page; `backend/catalyst/rules.py` reads them):

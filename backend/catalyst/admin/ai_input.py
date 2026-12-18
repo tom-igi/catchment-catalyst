@@ -55,7 +55,7 @@ ORDER = [
     CLASSIFICATIONS, FACTS, "ea_rnags",
     "esme_indicators",
     "habitat_land_use", "livestock",
-    "storm_overflows", "sewerage_improvements", "phosphate_sources", "phosphate_point_diffuse",
+    "storm_overflows", "sewerage_improvements", "treatment_works", "phosphate_sources", "phosphate_point_diffuse",
     "river_obstacles", INTERVENTION_WATERBODIES,
 ]
 LEFT_OUT_TABLES = {POSTCODES, RIVER_TEXT}  # River Status Text is the text being written: see "What the text is for"

@@ -8,6 +8,7 @@ import sqlalchemy as sa
 from openpyxl import Workbook
 
 from catalyst import rules
+from catalyst.admin import examples
 from catalyst.db import load_schema
 from catalyst.db.sync import apply_changes
 from catalyst.importers import inputs
@@ -343,18 +344,28 @@ def test_several_sheets_are_read_from_one_opening_of_the_file():
 
 PLAN_HEADINGS = ("Unique ID", "Water company", "EA site name", "Management Catchment", "Water Body", "Spill improvements planned?",
                  "Rainfall Improvement Target Delivery Year", "Improvements List",
-                 "Predicted average annual spill frequency following scheme implementation where applicable")
+                 "Predicted average annual spill frequency following scheme implementation where applicable",
+                 # the three Priority Flags, with their headings as Water UK writes them (line breaks and all)
+                 "Does this discharge into or near a bathing water? (<1 km upstream in hydraulic continuity of coastal,\n"
+                 "5km upstream of inland)",
+                 "Does this discharge into or near a shellfish water? (<1 km upstream in hydraulic continuity)",
+                 "Is this an ecological high priority site? (as defined in Annex 1 of the Storm Overflows Discharge "
+                 "Reduction Plan)")
 
 
 def test_water_company_plans_keep_a_row_per_overflow(database):
     data = workbook(("Water Company Asset Plans", [
         PLAN_HEADINGS,
-        ("SWW0562", "South West Water", "OKEHAMPTON STW", "North Devon", "Abbey River", 2035, "Y", "Increased pass forward flow", 6),
-        ("SWW0563", "South West Water", "OKEHAMPTON STW", "North Devon", "Abbey River", 2035, "Y", "Storage", 10),
-        ("SWW0001", "South West Water", "HIGH BICKINGTON STW", "North Devon", "Abbey River", "Y", 2030, "Storage", None),  # the right way round
-        ("SWW0002", "South West Water", "HARTLAND STW", "North Devon", "Not part of a river WB catchment", 2035, "Y", "Storage", 10),
-        ("ANH0001", "Anglian Water", "SOMEWHERE STW", "Welland", "Tove (US Greens Norton)", 2040, None, "Storage", 10),
-        ("TW0001", "Thames Water", "ELSEWHERE STW", "Kennet", "Abbey River", 2040, None, "Storage", 10),  # another Abbey River
+        ("SWW0562", "South West Water", "OKEHAMPTON STW", "North Devon", "Abbey River", 2035, "Y", "Increased pass forward flow", 6,
+         "N", "Y", "N"),
+        ("SWW0563", "South West Water", "OKEHAMPTON STW", "North Devon", "Abbey River", 2035, "Y", "Storage", 10, "N", "N", "Unknown"),
+        ("SWW0001", "South West Water", "HIGH BICKINGTON STW", "North Devon", "Abbey River", "Y", 2030, "Storage", None,  # the right way round
+         None, None, None),
+        ("SWW0002", "South West Water", "HARTLAND STW", "North Devon", "Not part of a river WB catchment", 2035, "Y", "Storage", 10,
+         "Y", "N", "N"),
+        ("ANH0001", "Anglian Water", "SOMEWHERE STW", "Welland", "Tove (US Greens Norton)", 2040, None, "Storage", 10, "N", "N", "N"),
+        ("TW0001", "Thames Water", "ELSEWHERE STW", "Kennet", "Abbey River", 2040, None, "Storage", 10, "Y", "Y", "Y"),  # another Abbey River
+        (None, "South West Water", "NOWHERE STW", "North Devon", None, 2035, "Y", "Storage", 10, "N", "N", "N"),  # no waterbody
     ]))
     with database.begin() as conn:
         conn.execute(sa.text("UPDATE catchments SET management_catchment = 'North Devon'"))
@@ -362,11 +373,14 @@ def test_water_company_plans_keep_a_row_per_overflow(database):
     rows = {r.values["unique_id"]: r.values for r in result.tables["sewerage_improvements"]}
     assert rows["SWW0562"] == {"catchment_id": ABBEY, "unique_id": "SWW0562", "site_name": "OKEHAMPTON STW",
                                "improvements": "Increased pass forward flow", "completion_year": 2035,
-                               "predicted_spills_per_year": 6}  # named with its ID on the dashboard (test_publish.py)
+                               "predicted_spills_per_year": 6,  # named with its ID on the dashboard (test_publish.py)
+                               "bathing_water": "N", "shellfish_water": "Y", "ecological_priority": "N"}  # the flags, as they are
+    assert rows["SWW0563"]["ecological_priority"] == "Unknown" and rows["SWW0001"]["bathing_water"] is None
     assert rows["SWW0563"]["predicted_spills_per_year"] == 10  # its own row, not added to the other
     assert rows["SWW0001"]["completion_year"] == 2030  # the year under its own heading
     assert set(rows) == {"SWW0562", "SWW0563", "SWW0001"}
-    assert result.notes[:2] == [
+    assert result.notes[:3] == [
+        "1 row has no Water Body, so it is left out.",
         "2 rows aren't for a catchment in the Catchments table, so they are left out: "
         "Not part of a river WB catchment, Tove (US Greens Norton).",
         "1 row has the name of a catchment in the Catchments table but is in another Management Catchment, so it is "
@@ -377,12 +391,146 @@ def test_water_company_plans_keep_a_row_per_overflow(database):
 def test_each_overflow_needs_its_own_id(database):
     data = workbook(("Water Company Asset Plans", [
         PLAN_HEADINGS,
-        ("SWW0562", "South West Water", "OKEHAMPTON STW", "North Devon", "Abbey River", 2035, "Y", "Storage", 6),
-        ("SWW0562", "South West Water", "OKEHAMPTON STW", "North Devon", "Abbey River", 2035, "Y", "Storage", 6),
-        (None, "South West Water", "OKEHAMPTON STW", "North Devon", "Abbey River", 2035, "Y", "Storage", 6),
+        ("SWW0562", "South West Water", "OKEHAMPTON STW", "North Devon", "Abbey River", 2035, "Y", "Storage", 6, "N", "N", "N"),
+        ("SWW0562", "South West Water", "OKEHAMPTON STW", "North Devon", "Abbey River", 2035, "Y", "Storage", 6, "N", "N", "N"),
+        (None, "South West Water", "OKEHAMPTON STW", "North Devon", "Abbey River", 2035, "Y", "Storage", 6, "N", "N", "N"),
     ]))
     problems = problems_with(lambda: run(database, data, "National Plan Data - updated.xlsx", source=PLANS))
     assert "Rows 2 and 3 are both SWW0562." in problems and "Row 4: has no Unique ID." in problems
+
+
+# --- SWW's treatment works and phosphate permits ------------------------------------
+
+PERMITS = inputs.INPUTS["sww_permits"]
+PERMIT_HEADINGS = ("WWTW NUMBER", "WWTW DESCRIPTION", "Existing in 2025", "AMP7 limit", "AMP8", "AMP8 limit", "AMP9",
+                   "AMP9 limit", "Waterbody ID", "Waterbody Name")
+
+
+def permits_file(*rows) -> bytes:
+    """SWW's workbook: its permits sheet (with real rows), and one of its other sheets, which isn't read."""
+    return workbook(("SWW overflows AMP8", [("Catchment", "Site Name")]), ("SWW Phosphate Limits", [PERMIT_HEADINGS, *rows]))
+
+
+def test_sww_permits_keep_a_row_per_treatment_works(database):
+    result = run(database, permits_file(
+        (53938, "HARTLAND_STW_HARTLAND", "Yes", 0.7, "Committed", 0.25, None, None, ABBEY, "Abbey River"),
+        (52999, "SOMEWHERE ELSE_STW_ABBEY", None, None, None, None, "Under consideration", 0.5, ABBEY, "Abbey River"),
+        (52617, "ALSWEAR NO 1 S T_STW_ALSWEAR", None, None, None, None, None, None, "GB108050014120", "Crooked Oak"),
+        (52621, "ASHFORD MEADOWSIDE_STW_ASHFORD", None, None, None, None, None, None, None, "Coastal Catchment"),
+        (54261, "BRATTON FLEMING S T_STW_BRATTON FLEMING", None, None, None, None, None, None, None, None),
+    ), "V2 with Waterbody info North Devon Biosphere - Nutrient and Storm Overflows - with permit levels.xlsx",
+        source=PERMITS)
+    assert list(result.tables) == ["treatment_works"]
+    rows = {r.values["works_number"]: r.values for r in result.tables["treatment_works"]}
+    assert rows == {
+        53938: {"catchment_id": ABBEY, "works_number": 53938, "works_name": "HARTLAND_STW_HARTLAND", "existing_in_2025": "Yes",
+                "amp7_limit": 0.7, "amp8_status": "Committed", "amp8_limit": 0.25, "amp9_status": None, "amp9_limit": None},
+        52999: {"catchment_id": ABBEY, "works_number": 52999, "works_name": "SOMEWHERE ELSE_STW_ABBEY", "existing_in_2025": None,
+                "amp7_limit": None, "amp8_status": None, "amp8_limit": None, "amp9_status": "Under consideration", "amp9_limit": 0.5},
+    }  # two works in one waterbody; the limit shown is picked when publishing (test_publish.py)
+    assert result.notes[:2] == [
+        "2 rows have no Waterbody ID, so they are left out.",  # e.g. those marked Coastal Catchment
+        "1 row isn't for a catchment in the Catchments table, so it is left out: GB108050014120.",
+    ]
+
+
+def test_sww_permits_refuse_a_works_twice_or_a_limit_that_isnt_a_number(database):
+    problems = problems_with(lambda: run(database, permits_file(
+        (53938, "HARTLAND_STW_HARTLAND", "Yes", "0.7 mg/l", None, None, None, None, ABBEY, "Abbey River"),
+        (53938, "HARTLAND_STW_HARTLAND", "Yes", 0.7, None, None, None, None, ABBEY, "Abbey River"),
+        (None, "NO NUMBER_STW", None, None, None, None, None, None, ABBEY, "Abbey River"),
+    ), "permits.xlsx", source=PERMITS))
+    assert "Row 2, AMP7 limit: '0.7 mg/l' isn't a number." in problems
+    assert "Rows 2 and 3 are both works number 53938." in problems
+    assert "Row 4: has no WWTW NUMBER." in problems
+
+
+# --- The EA's inspections of farms, by operational catchment -------------------------
+
+INSPECTIONS = inputs.INPUTS["ea_inspections"]
+
+
+def inspections_file(figures, actions) -> bytes:
+    """The EA's workbook: its note, then the two sheets the Power BI read, with real rows."""
+    return workbook(("Notes", [("Environment Agency regulatory enforcement data (data from Oct 2020 to Aug 2026)",)]),
+                    ("EA Inspection KPIs", [("Operational Catchment", "Metric", "Value"), *figures]),
+                    ("EA Inspection Actions", [("Operational Catchment", "Action", "Value"), *actions]))
+
+
+def operational_catchments(database) -> tuple[int, int]:
+    """Abbey River in Torridge and Badgworthy Water in Taw and North Devon Streams, both in North Devon, and
+    Badgworthy Water in Exmoor as well; Bray in an operational catchment that's in no location. Returns the two
+    locations' IDs."""
+    with database.begin() as conn:
+        for catchment_id, area in [(ABBEY, "Torridge"), (BADGWORTHY, "Taw and North Devon Streams"), (BRAY, "Exe")]:
+            conn.execute(sa.text("UPDATE catchments SET operational_catchment = :area WHERE id = :id"), {"area": area, "id": catchment_id})
+        insert = sa.text("INSERT INTO locations (name, catchment_ids) VALUES (:name, :ids) RETURNING id")
+        return (conn.scalar(insert, {"name": "North Devon", "ids": [ABBEY, BADGWORTHY]}),
+                conn.scalar(insert, {"name": "Exmoor", "ids": [BADGWORTHY]}))
+
+
+def test_ea_inspections_keep_each_figure_for_its_operational_catchment(database):
+    north_devon, exmoor = operational_catchments(database)
+    result = run(database, inspections_file([
+        ("Torridge", "Total EA inspections (2020 to 2026)", 325),
+        ("TORRIDGE", "Overall non-compliance rate", 0.7),  # names are matched ignoring case
+        ("Taw and North Devon Streams", "Total number of farms", 2552),
+        ("Hartland and Clovelly Streams", "Total number of farms", 62),  # not in the Catchments table
+        ("Exe", "Total number of farms", 10),  # no waterbody in a location
+        (None, "Total number of farms", 1),
+        ("Torridge", "Number of enforcement actions", None),  # blank: no figure
+    ], [
+        ("Torridge", "Total", 581),
+        ("Torridge", "Slurry stores", 163),
+        ("Taw and North Devon Streams", "Silage clamps", 81),
+    ]), "EA Regulatory Enforcement.xlsx", source=INSPECTIONS)
+    assert list(result.tables) == ["ea_inspection_figures", "ea_inspection_actions"]
+    figures = [r.values for r in result.tables["ea_inspection_figures"]]
+    assert figures == [
+        {"location_id": north_devon, "operational_catchment": "Torridge", "metric": "Total EA inspections (2020 to 2026)", "value": 325},
+        {"location_id": north_devon, "operational_catchment": "Torridge", "metric": "Overall non-compliance rate", "value": 0.7},
+        # Taw and North Devon Streams has waterbodies in both locations, so its rows are in each
+        {"location_id": north_devon, "operational_catchment": "Taw and North Devon Streams", "metric": "Total number of farms", "value": 2552},
+        {"location_id": exmoor, "operational_catchment": "Taw and North Devon Streams", "metric": "Total number of farms", "value": 2552},
+        {"location_id": north_devon, "operational_catchment": "Torridge", "metric": "Number of enforcement actions", "value": None},
+    ]
+    actions = {(r.values["location_id"], r.values["operational_catchment"], r.values["action"]): r.values["value"]
+               for r in result.tables["ea_inspection_actions"]}
+    assert actions == {(north_devon, "Torridge", "Total"): 581, (north_devon, "Torridge", "Slurry stores"): 163,
+                       (north_devon, "Taw and North Devon Streams", "Silage clamps"): 81,
+                       (exmoor, "Taw and North Devon Streams", "Silage clamps"): 81}
+    assert result.notes == [
+        "1 row has no Operational Catchment, so it is left out.",
+        "Rows for 1 operational catchment that isn't in the Catchments table are left out: Hartland and Clovelly Streams.",
+        "Rows for 1 operational catchment with no waterbody in a location are left out: Exe.",
+    ]
+    # What goes where, on the admin page, follows one operational catchment in one location.
+    with database.connect() as conn:
+        example = examples.for_input(conn, SCHEMA, INSPECTIONS, result)
+    assert example["ea_inspection_figures"]["waterbody"] == "Torridge"
+    assert example["ea_inspection_figures"]["in"]["columns"] == ["Operational Catchment", "Metric", "Value"]
+    assert example["ea_inspection_actions"]["in"]["rows"][:2] == [["Torridge", "Total", 581], ["Torridge", "Slurry stores", 163]]
+    first = example["ea_inspection_figures"]["steps"][INSPECTIONS.match_step.text]
+    assert first == {"in": [["Operational Catchment", "Torridge", False]],
+                     "out": [["location_id", north_devon], ["operational_catchment", "Torridge"]]}
+
+
+def test_ea_inspections_refuse_a_figure_twice_or_text_for_a_number(database):
+    operational_catchments(database)
+    problems = problems_with(lambda: run(database, inspections_file([
+        ("Torridge", "Total number of farms", 1649),
+        ("Torridge", "total number of farms", 1650),
+        ("Torridge", None, 3),
+        ("Torridge", "Overall non-compliance rate", "70%"),
+    ], [
+        ("Torridge", "Slurry stores", 16.5),
+        ("Torridge", "Silage clamps", "some"),
+    ]), "EA Regulatory Enforcement.xlsx", source=INSPECTIONS))
+    assert "EA Inspection KPIs: rows 2 and 3 are both total number of farms for Torridge." in problems
+    assert "EA Inspection KPIs, row 4: Metric is empty." in problems
+    assert "EA Inspection KPIs, row 5, Value: '70%' isn't a number." in problems
+    assert "EA Inspection Actions, row 2, Value: 16.5 isn't a whole number." in problems
+    assert "EA Inspection Actions, row 3, Value: 'some' isn't a number." in problems
 
 
 # --- The EA's classification facts --------------------------------------------------

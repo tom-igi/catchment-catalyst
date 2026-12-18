@@ -25,6 +25,8 @@ sections:
     subgroups:
       - title: Interventions
         tables: [intervention_types]
+      - title: EA inspections of farms, by operational catchment
+        tables: [ea_inspection_figures, ea_inspection_actions]
       - title: Text we write
         tables: [location_text]
 
@@ -39,7 +41,7 @@ sections:
       - title: Land and farming
         tables: [habitat_land_use, esme_indicators, livestock, river_obstacles]
       - title: Sewage and phosphate
-        tables: [storm_overflows, sewerage_improvements, phosphate_sources, phosphate_point_diffuse]
+        tables: [storm_overflows, sewerage_improvements, treatment_works, phosphate_sources, phosphate_point_diffuse]
       - title: Interventions
         tables: [intervention_waterbodies]
       - title: Text we write
@@ -347,7 +349,7 @@ filled:
 # added, renamed or moved on the dashboard (catalyst/publish/templates), change it here too.
 # Put a panel's name in "double quotes" if it has a colon and a space (": ") or a " #" in it.
 dashboard:
-  Every Waterbody tab:  # the column down the left of River Status, EA Data, Land Use Data and Sewerage Data
+  Every Waterbody tab:  # the column down the left of River Status, EA Data, Land Use Data, Sewerage Data and EA Inspections
     Map colours: [ea_classifications, waterbody_figures]
     Postcode search: postcodes
     Catchment Ranking: [waterbody_figures, ea_classifications, ea_facts, ea_measures, ranking_points]
@@ -372,15 +374,27 @@ dashboard:
     Number of Farms: waterbody_figures
     Livestock Pressures: [livestock, rating_bands]
     Phosphate source (estimated): phosphate_sources
-  Sewerage Data:
-    Intermittent Discharges: location_text
+  Sewerage Data:  # in three sections since December 2026, as on the Power BI
+    Properties on public sewerage: waterbody_figures
+    Treatment works in catchment: treatment_works
+    Phosphate Permits (mg/l): treatment_works
+    SWW Treated Sewage tile: [phosphate_point_diffuse, ea_facts, ea_measures, rating_bands]
+    Estimated phosphate from STWs: [phosphate_point_diffuse, ea_facts, ea_measures]
+    Asset Improvement Plans: sewerage_improvements
+    Priority Flags: sewerage_improvements
+    Storm Overflows (intermittent discharges): location_text
+    SWW Overflows tile: [storm_overflows, rating_bands]
     Intermittent Sewage Discharges (hrs per year): storm_overflows
     Outlet Locations: storm_overflows
-    Properties on public and private sewerage: [waterbody_figures, catchments]
-    Continuous Discharge: location_text
-    Source of Phosphate: phosphate_point_diffuse
-    Risk Levels: [storm_overflows, waterbody_figures, rating_bands]
-    Asset Improvement Plans: sewerage_improvements
+    Private Sewerage: [waterbody_figures, catchments]
+    Private Sewage tile: [waterbody_figures, catchments, rating_bands]
+  EA Inspections:  # since December 2026, as on the Power BI: for the waterbody's operational catchment
+    Operational catchment and period: [catchments, location_text]
+    Inspections: ea_inspection_figures
+    Compliance: ea_inspection_figures
+    Enforcement: ea_inspection_figures
+    Enforcement actions: ea_inspection_actions
+    Operational catchment map: [catchments, ea_classifications, waterbody_figures]
   Every dashboard page:
     '"i" info buttons': datasets  # quoted, as it starts with a quote mark
   Catchment Dashboard:

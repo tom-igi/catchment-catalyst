@@ -45,37 +45,52 @@ def make(conn: sa.Connection, schema: Schema, uploaded_to: str, data: bytes, fil
 
 
 def for_input(conn: sa.Connection, schema: Schema, source: inputs.Input, result: inputs.Result) -> dict[str, dict]:
-    """Each of a source file's tables' example, all following the same waterbody."""
-    by_catchment: dict[str, dict[str, list[FileRow]]] = {}  # catchment -> table -> its rows
+    """Each of a source file's tables' example, all following the same waterbody (or, for a file about operational
+    catchments, the same operational catchment in one location)."""
+    by_catchment: dict[Any, dict[str, list[FileRow]]] = {}  # catchment -> table -> its rows
     for name, rows in result.tables.items():
         for row in rows:
-            by_catchment.setdefault(row.values["catchment_id"], {}).setdefault(name, []).append(row)
+            by_catchment.setdefault(_belongs_to(row.values), {}).setdefault(name, []).append(row)
     if not by_catchment:
         return {}
     first_line, file_rows = {}, {}
     for row in result.rows:
-        first_line.setdefault(row.catchment_id, row.line)
-        file_rows[row.catchment_id] = file_rows.get(row.catchment_id, 0) + 1
+        key = _source_belongs_to(row)
+        first_line.setdefault(key, row.line)
+        file_rows[key] = file_rows.get(key, 0) + 1
     # The waterbody in the most tables, with the most rows in the file (so an average is of several), then the
     # most figures, and the first in the file if several have as many.
     example = max(by_catchment, key=lambda c: (
         len(by_catchment[c]), file_rows.get(c, 0),
         sum(_filled(r.values) for rows in by_catchment[c].values() for r in rows), -first_line.get(c, 0),
     ))
-    catchments = schema.metadata.tables["catchments"]
-    name = conn.scalar(sa.select(catchments.c.name).where(catchments.c.id == example)) or example
+    if isinstance(example, tuple):  # (location ID, operational catchment)
+        name = example[1]
+    else:
+        catchments = schema.metadata.tables["catchments"]
+        name = conn.scalar(sa.select(catchments.c.name).where(catchments.c.id == example)) or example
     return {
         table: _input_table(source, table, rows, result.rows, example, name)
         for table, rows in result.tables.items()
     }
 
 
+def _belongs_to(values: dict[str, Any]) -> Any:
+    """What a table's row is about: its catchment ID, or (its location ID, its operational catchment)."""
+    return values["catchment_id"] if "catchment_id" in values else (values["location_id"], values["operational_catchment"])
+
+
+def _source_belongs_to(row: inputs.SourceRow) -> Any:
+    """The same for a row of the file."""
+    return (row.location_id, row.area) if row.location_id is not None else row.catchment_id
+
+
 def _input_table(source: inputs.Input, table: str, out: list[FileRow], file_rows: list[inputs.SourceRow],
-                 example: str, name: str) -> dict:
+                 example: Any, name: str) -> dict:
     sheet = source.table_sheet(table)
     on_sheet = [r for r in file_rows if not r.sheet or r.sheet == sheet]
-    mine = [r for r in out if r.values["catchment_id"] == example]
-    shown = mine[:MOST] + [r for r in out if r.values["catchment_id"] != example][:max(0, ROWS - len(mine))]
+    mine = [r for r in out if _belongs_to(r.values) == example]
+    shown = mine[:MOST] + [r for r in out if _belongs_to(r.values) != example][:max(0, ROWS - len(mine))]
     by_line = {r.line: r for r in on_sheet}
     came_from = [by_line[line] for line in dict.fromkeys(r.line for r in shown) if line in by_line]
     headings = source.file_columns(table)
@@ -90,13 +105,13 @@ def _input_table(source: inputs.Input, table: str, out: list[FileRow], file_rows
         "in": {
             "columns": headings,
             "rows": [[plain(r.cells.get(h)) for h in headings] for r in came_from],
-            "example": [i for i, r in enumerate(came_from) if r.catchment_id == example],
+            "example": [i for i, r in enumerate(came_from) if _source_belongs_to(r) == example],
             "total": len(on_sheet),
         },
         "out": {
             "columns": columns,
             "rows": [[plain(r.values.get(c)) for c in columns] for r in shown],
-            "example": [i for i, r in enumerate(shown) if r.values["catchment_id"] == example],
+            "example": [i for i, r in enumerate(shown) if _belongs_to(r.values) == example],
             "total": len(out),
         },
         "steps": steps,

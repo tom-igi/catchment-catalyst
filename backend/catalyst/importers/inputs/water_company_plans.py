@@ -14,6 +14,12 @@ planned?" holds the delivery year, and "Rainfall Improvement Target Delivery
 Year" holds Y or blank. The original showed the first (as the year), and so
 does this; if a later file puts the year under the right heading, that's used.
 
+Three of its columns say whether the overflow is near a bathing water or a
+shellfish water, or an ecological high priority site (Y or N; sometimes
+Unknown for the last). They're kept as they are: the Sewerage Data page's
+Priority Flags say Y where any of the waterbody's overflows does, as the
+Power BI's Bathing water flag and the others do.
+
 Each overflow keeps its own row, by Water UK's Unique ID. (The original's
 table added up rows with the same site and improvements list, so two overflows
 at one works showed as one row with their years added together.) Where a site
@@ -32,6 +38,12 @@ ID, SITE, WATER_BODY, AREA = "Unique ID", "EA site name", "Water Body", "Managem
 IMPROVEMENTS = "Improvements List"
 PLANNED, DELIVERY = "Spill improvements planned?", "Rainfall Improvement Target Delivery Year"
 SPILLS = "Predicted average annual spill frequency following scheme implementation where applicable"
+BATHING = ("Does this discharge into or near a bathing water? (<1 km upstream in hydraulic continuity of coastal, "
+           "5km upstream of inland)")
+SHELLFISH = "Does this discharge into or near a shellfish water? (<1 km upstream in hydraulic continuity)"
+ECOLOGICAL = ("Is this an ecological high priority site? (as defined in Annex 1 of the Storm Overflows Discharge "
+              "Reduction Plan)")
+FLAGS = {"bathing_water": BATHING, "shellfish_water": SHELLFISH, "ecological_priority": ECOLOGICAL}
 
 
 def year(row: SourceRow) -> int | None:
@@ -65,8 +77,15 @@ def work_out(rows: list[SourceRow], problems: list[str], notes: list[str]) -> di
             "improvements": str(text) if text is not None else None,
             "completion_year": year(row),
             "predicted_spills_per_year": spills,
+            **{column: _flag(row, heading) for column, heading in FLAGS.items()},
         }))
     return {"sewerage_improvements": improvements}
+
+
+def _flag(row: SourceRow, heading: str) -> str | None:
+    """A Y or N column as it is (Water UK writes Y, N or Unknown), or None if it's empty."""
+    value = row.cells.get(heading)
+    return str(value) if value is not None else None
 
 
 WATER_COMPANY_PLANS = Input(
@@ -75,7 +94,7 @@ WATER_COMPANY_PLANS = Input(
     provider="Water UK's national storm overflows plan, a row per storm overflow in England",
     file="National Plan Data - updated.xlsx",
     sheet=SHEET,
-    headings=(WATER_BODY, AREA, ID, SITE, IMPROVEMENTS, PLANNED, DELIVERY, SPILLS),
+    headings=(WATER_BODY, AREA, ID, SITE, IMPROVEMENTS, PLANNED, DELIVERY, SPILLS, BATHING, SHELLFISH, ECOLOGICAL),
     waterbody_heading=WATER_BODY,
     area_heading=AREA,
     one_row_each=False,
@@ -99,6 +118,13 @@ WATER_COMPANY_PLANS = Input(
         Step(
             ("predicted_spills_per_year",), (SPILLS,), "As it is.",
             f"Sum({SHEET}[Predicted average annual spill frequency …]) in the Scorecard's table",
+        ),
+        Step(
+            tuple(FLAGS), (BATHING, SHELLFISH, ECOLOGICAL),
+            "As they are: Y or N (or Unknown). The page's Priority Flags say Y for each where any of the waterbody's "
+            "overflows has Y, and otherwise N.",
+            f"The measures {SHEET}[Bathing water flag], [Shellfish water flag] and [Ecological priority flag]: "
+            "Y if COUNTROWS of the waterbody's rows with Y > 0, else N (the Priority Flags box)",
         ),
     )},
     work_out=work_out,

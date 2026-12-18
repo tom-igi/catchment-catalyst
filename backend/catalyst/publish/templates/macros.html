@@ -6,17 +6,22 @@
 {% macro heading(text, info=false, dataset=none) %}
 <div class="head">
   <h2>{{ text }}</h2>
-  {% if dataset and dataset.info %}
-  {% set about = dataset.info %}
-  <button type="button" class="info" popovertarget="info-{{ dataset.table }}" aria-label="About the {{ dataset.title }} data">i</button>
-  <div id="info-{{ dataset.table }}" class="info-box" popover>
-    <h3>{{ dataset.title }}</h3>
-    {{ about.info_text | formatted }}
-  </div>
-  {% elif info %}
-  <span class="info" aria-hidden="true">i</span>
-  {% endif %}
+  {% if info or (dataset and dataset.info) %}{{ info_button(dataset) }}{% endif %}
 </div>
+{% endmacro %}
+
+{# An "i" button on its own, e.g. beside a tile: it shows the dataset's text from the Datasets table,
+   and is greyed out until it has some. Only one per dataset on a page, as the box it opens is found by its id. #}
+{% macro info_button(dataset) %}
+{% if dataset and dataset.info %}
+<button type="button" class="info" popovertarget="info-{{ dataset.table }}" aria-label="About the {{ dataset.title }} data">i</button>
+<div id="info-{{ dataset.table }}" class="info-box" popover>
+  <h3>{{ dataset.title }}</h3>
+  {{ dataset.info.info_text | formatted }}
+</div>
+{% else %}
+<span class="info" aria-hidden="true">i</span>
+{% endif %}
 {% endmacro %}
 
 {# The "Risk Levels" tiles, coloured by level: a list of (name, level). #}
@@ -69,10 +74,12 @@
    Clicking a catchment opens the page at `links` plus its ID; with no `links`, they can't be clicked.
    `focus` lists the catchments to zoom to, with the others faded (e.g. an operational catchment's),
    and `avoid` the panels laid over the map, to fit the catchments beside. `keep_scroll` when
-   clicking a catchment opens a page laid out like this one, so it opens where you'd scrolled to. #}
-{% macro status_map(location, root, links, selected, focus=none, avoid=none, keep_scroll=false) %}
-<div id="map" class="map" data-geojson="{{ root }}catchments.geojson?v={{ version }}" {% if links %}data-links="{{ links }}" {% endif %}data-selected="{{ selected }}"
-     {% if focus %}data-focus="{{ focus | join(',') }}" {% endif %}{% if avoid %}data-avoid="{{ avoid }}" {% endif %}{% if keep_scroll %}data-keep-scroll {% endif %}role="img" aria-label="Map of the catchments in {{ location.name }}, coloured by ecological status"></div>
+   clicking a catchment opens a page laid out like this one, so it opens where you'd scrolled to.
+   `outlined` is a catchment to outline without fading the others (where `selected` fades them).
+   A second map on a page needs its own `id` and `label` (e.g. the EA Inspections tab's). #}
+{% macro status_map(location, root, links, selected, focus=none, avoid=none, keep_scroll=false, outlined=none, id="map", label=none) %}
+<div id="{{ id }}" class="map" data-geojson="{{ root }}catchments.geojson?v={{ version }}" {% if links %}data-links="{{ links }}" {% endif %}data-selected="{{ selected }}"
+     {% if focus %}data-focus="{{ focus | join(',') }}" {% endif %}{% if outlined %}data-outlined="{{ outlined }}" {% endif %}{% if avoid %}data-avoid="{{ avoid }}" {% endif %}{% if keep_scroll %}data-keep-scroll {% endif %}role="img" aria-label="{{ label or 'Map of the catchments in %s, coloured by ecological status' % location.name }}"></div>
 {% endmacro %}
 
 {# The postcode search (postcode.js): a postcode opens the catchment it's in, on the same tab,

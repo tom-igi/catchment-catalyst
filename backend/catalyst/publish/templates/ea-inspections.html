@@ -1,0 +1,65 @@
+{% extends "catchment.html" %}
+{% from "macros.html" import heading, legend, status_map with context %}
+{#- The EA's inspections of farms, as on the Power BI since 2026: figures for the operational catchment the waterbody
+    is in (the EA's file isn't by waterbody), in four tables, beside a map of that operational catchment coloured by
+    ecological class (drawn here from the outlines, where the Power BI shows a picture from the Biosphere's website). -#}
+{% block panels %}
+{% set found = figures.inspections(catchment) %}
+{% set period = text.get("ea_inspections_period") %}
+{% set for_period = " for the period " ~ period if period else "" %}
+<div class="grid inspections">
+  <section class="panel white inspections-intro">
+    {% if not catchment %}
+    <p>The regulatory data on this tab is for the operational catchment a waterbody is in{{ ("," ~ for_period) if period else "" }}.
+      Select a river catchment on the map to see it.</p>
+    {% elif not found.area %}
+    <p>The EA doesn't give this waterbody an operational catchment, so there is no regulatory data to show.</p>
+    {% elif not found.found %}
+    <p>This waterbody is part of the {{ found.area }} operational catchment. There is no regulatory data for this
+      operational catchment yet.</p>
+    {% else %}
+    <p>This waterbody is part of the {{ found.area }} operational catchment. The regulatory data shown below is for
+      this operational catchment{{ for_period }}.</p>
+    {% endif %}
+  </section>
+
+  <div class="inspection-tables">
+    {% for title, rows in found.tables %}
+    <section class="panel white">
+      {{ heading(title) }}
+      <table>
+        <tbody>
+          {% for name, value in rows %}
+          <tr><th scope="row">{{ name }}</th><td class="num">{{ value | number }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+    {% endfor %}
+    <section class="panel white">
+      {{ heading("Enforcement actions") }}
+      <table>
+        <tbody>
+          {% for name, value in found.actions %}
+          <tr><th scope="row">{{ name }}</th><td class="num">{{ value | number }}</td></tr>
+          {% endfor %}
+        </tbody>
+        {% if found.total is not none %}
+        <tfoot>
+          <tr><th scope="row">Total</th><td class="num">{{ found.total | number }}</td></tr>
+        </tfoot>
+        {% endif %}
+      </table>
+    </section>
+  </div>
+
+  <section class="panel white inspection-map">
+    {% set area = (found.area ~ " operational catchment") if found.area else location.name %}
+    {{ heading(area) }}
+    {{ legend(figures) }}
+    {{ status_map(location, root, none, "", figures.area_catchments(catchment) if catchment else none,
+                  outlined=catchment.id if catchment else none, id="inspection-map",
+                  label="Map of the waterbodies in " ~ area ~ ", coloured by ecological status") }}
+  </section>
+</div>
+{% endblock %}

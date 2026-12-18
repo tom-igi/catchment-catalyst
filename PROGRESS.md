@@ -11,8 +11,17 @@ for Tom, and a six-step plan. Tom agreed with all four recommendations. **Step 1
 Status's nine tiles (with SWW Treated Sewage, checked against the Power BI for all 92 waterbodies), Main pressure
 and the info texts; through uploads 62–64. **Step 2 is done locally too:** the EA Data page's 2025 group statuses
 (all 552 cells checked against the Power BI), its message and info text; a new source file, the EA's latest
-classification (EA Latest Classes); uploads 65–67. Not committed. The plan's "Step 1, done" and "Step 2, done"
-sections list what the live server needs.
+classification (EA Latest Classes); uploads 65–67. Steps 1 and 2 were committed by Tom. **Step 3 is done locally:**
+Sewerage Data in the Power BI's three sections (treatment works, storm overflows, private sewerage), with a new
+source file, SWW's phosphate permits (Treatment Works), Water UK's priority flags, the estimated phosphate from
+treatment works and the last 3 years of spills; checked against the Power BI for all 92 waterbodies; uploads
+68–70. Tom looked at it: good. **Step 4 is done locally:** a fifth tab, EA Inspections: the waterbody's operational
+catchment's inspections, compliance and enforcement figures in four tables, and a map of the operational catchment
+drawn by us (as agreed), coloured by 2025 class. A new source file, the EA's inspections of farms (EA Regulatory
+Enforcement.xlsx), fills two new tables kept by location, as its rows are for operational catchments (EA Inspection
+Figures and EA Inspection Actions); the period is a new Location Text column. All 56 rows checked against the Power
+BI's data; uploads 71–72. Steps 3 and 4 not committed. The plan's "Step 1, done" to "Step 4, done" sections list
+what the live server needs.
 
 **Also 18 December 2026: an example of screenshots and "how it's worked out" on the admin page, for Tom to
 agree before the rest are done.** Tom asked for screenshots on the admin page again, far right and collapsible,
@@ -41,7 +50,7 @@ Tom to run things himself, 29 October 2026).
 ```bash
 docker compose up -d                      # start the local database, admin page and dashboard preview
 docker compose run --rm schema plan       # should say "The database already matches schema.yaml."
-docker compose run --rm test              # run the tests (305 passing at the last update)
+docker compose run --rm test              # run the tests (316 passing at the last update)
 docker compose run --rm publish           # rebuild the dashboard pages (or the admin page's Publish button)
 ```
 

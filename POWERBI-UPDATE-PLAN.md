@@ -237,8 +237,10 @@ any change to its structure, and don't commit: Tom commits.
 |---|---|
 | Review | Done 18 December 2026 |
 | 1 | Done 18 December 2026, locally (see below). |
-| 2 | Done 18 December 2026, locally (see below). Waiting for Tom to look. |
-| 3–6 | To do |
+| 2 | Done 18 December 2026, locally (see below). |
+| 3 | Done 18 December 2026, locally (see below). Tom looked: good. |
+| 4 | Done 18 December 2026, locally (see below). Waiting for Tom to look. |
+| 5–6 | To do |
 
 ### Step 1, done 18 December 2026
 
@@ -306,6 +308,97 @@ Rating Bands is uploaded, the renamed tiles show no level.
 **EA latest classification**. Then download **River Status Text** and **Datasets** from the local admin
 page and upload them there. (Do Datasets after step 1's, or just once with both.)
 
+
+### Step 3, done 18 December 2026
+
+- **Sewerage Data is in the Power BI's three sections**, in its colours (orange, purple and pink; ours are the
+  same hues in our palette):
+  - **Sewage Treatment Works (continuous discharge of treated sewage)**, across the top: properties on SWW
+    sewerage; the treatment works in the waterbody; their **Phosphate Permits (mg/l)** (each works with a limit:
+    AMP8's, else AMP7's); the **SWW Treated Sewage** tile with its own "i"; the **estimated phosphate (mg/l) from
+    STWs** for 2025 and 2030 with one "i" for both (one "i" box per text on a page); and the **Asset
+    Improvement Plans** table, with **Priority Flags** beside it, as on the Power BI.
+  - **Storm Overflows (intermittent discharges)**: the text, the **SWW Overflows** tile with its "i", the spills
+    table (2023 to 2025, a Total row but no Total column; a year with no figures is blank, not 0) and the outlet
+    map. The map still has every overflow with figures in any year, as the Power BI's map has no year filter.
+  - **Private Sewerage**: properties on private sewerage, per ha, and the **Private Sewage** tile with its "i".
+  - Gone: the Source of Phosphate table, the Continuous Discharge paragraph and the navy Risk Levels panel.
+    Location Text's `continuous_discharge` column is kept, but not shown (say if it should go).
+- **A new source file, SWW phosphate permits** (`importers/inputs/sww_permits.py`): SWW's October 2026 workbook,
+  sheet SWW Phosphate Limits. It fills a new table, **Treatment Works**, a row per works as it came (number, name,
+  Existing in 2025, the AMP7, AMP8 and AMP9 limits and statuses), matched by its Waterbody ID. Of 151 works, 134
+  are in our waterbodies (63 of them have one or more), 14 have no Waterbody ID (the coastal ones) and 3 are in
+  waterbodies outside North Devon's 92. Every source file's preview now says how many rows have no waterbody.
+- **The Water UK upload reads the three flags** (bathing water, shellfish water, ecological priority) into
+  three new columns of Sewerage Improvements, as they are (Y, N or Unknown). A flag is Y if any of the
+  waterbody's overflows has Y, otherwise N (also where it has none, as on the Power BI).
+- **Checked against the Power BI's own data, all 92 waterbodies:** the works lists, the permits and the
+  three flags are the same for every one; the estimates are the same as the Power BI's formula rounded as it
+  does (184 of 184). The spills table's yearly totals are the same for 81; 9 are 1 hour out, because the Power
+  BI rounds each overflow to 0.1 hour before adding up; and 2 include an overflow the Power BI misses (ALSWEAR
+  NO 1 in Mole (Bray to Yeo), and FRITHELSTOCK STONE in Langtree Lake, 2024 and 2025: their returns name the
+  waterbody "MOLE" and "TIDAL TORRIDGE", so the Power BI's match by name misses them; ours goes by the
+  waterbody ID in the return). Neither is new in this step.
+- **The admin page:** Treatment Works is in Sewage and phosphate, and the Sewerage Data page's panels are
+  listed again for each table (diagram.yaml). The four new "i" texts are Datasets rows (`sww_treated_sewage`,
+  `sww_overflows`, `private_sewage`, `phosphate_from_stws`), with the Power BI's words.
+- **The local database** was backed up first (`backups/before-powerbi-update-step-3-2026-12-18.dump`). The schema
+  was applied (one new table, three new columns, nothing deleted). Three uploads were approved: upload 68, SWW's
+  permits file (134 works); upload 69, `National Plan Data - updated.xlsx` again (only the three flags changed,
+  on all 150 of North Devon's overflows); and upload 70, Datasets (the four "i" texts). Then everything was
+  published.
+- Tests: 312 passing.
+
+**On the live server, after updating the code:** run `schema apply`. Upload SWW's
+`V2 with Waterbody info North Devon Biosphere - Nutrient and Storm Overflows - with permit levels.xlsx` to **SWW
+phosphate permits**, and `National Plan Data - updated.xlsx` to **Water UK storm overflow plans** again. Then
+download **Datasets** from the local admin page and upload it there (it has steps 1 to 3's texts). Until Water
+UK's file is uploaded again, the Priority Flags are blank.
+
+### Step 4, done 18 December 2026
+
+- **A fifth Waterbody Dashboard tab, EA Inspections**, on every waterbody, with the tab added to the other four.
+  It has the same column down the left as the others. Then, as on the Power BI:
+  - **A line of text**: "This waterbody is part of the Torridge operational catchment. The regulatory data shown
+    below is for this operational catchment for the period Oct 2020 to Aug 2026." The period is a new Location
+    Text column, `ea_inspections_period`, as it's only in the note at the top of the EA's file (change it when a
+    new file comes). Before a waterbody is chosen, it says the data is for the operational catchment a waterbody
+    is in, and to pick one. By its formulas, the Power BI's tables would then add up the three operational
+    catchments, rates and all (e.g. an overall non-compliance rate of 1.88), so ours leaves them empty, as the
+    other tabs do.
+  - **Four tables** down the left: Inspections, Compliance, Enforcement and Enforcement actions, with the values
+    as in the file (e.g. 0.7). Each is A to Z, as the Power BI sorts them, with the actions' Total as the last
+    row, in bold. The Power BI picks each table's figures by their exact names; ours goes by the words in them
+    ("enforcement", then "compliance", otherwise Inspections), as some names have the years in ("Total EA
+    inspections (2020 to 2026)"), so a new file's figures still land in the right table. It gives the same
+    tables.
+  - **The map (question 2, as agreed): drawn by us.** The operational catchment's waterbodies, coloured by 2025
+    class in the same colours as the map on the left, with the waterbody outlined and the rest of the location
+    faded, as on the Catchment Dashboard. It can't be clicked (the map on the left does that). Before a waterbody
+    is chosen, it shows the whole location, as the Power BI's North Devon picture does. `map.js` now draws every
+    map on a page (with one download of the outlines), and has `data-outlined` for a waterbody marked without
+    fading the others.
+- **A new source file, EA inspections of farms** (`importers/inputs/ea_inspections.py`): the EA's `EA Regulatory
+  Enforcement.xlsx`, both sheets. It fills two new tables, **EA Inspection Figures** (a row per figure) and **EA
+  Inspection Actions** (a row per kind of action, and Total), as they came. Its rows are for operational
+  catchments, not waterbodies, so the tables are kept by location (with Locations on the admin page, in a new
+  subgroup): each row is matched by name to the Catchments table's operational catchments, and goes to every
+  location with a waterbody in it. Source files can now do this (`by_operational_catchment` in
+  `importers/inputs/common.py`), and the admin page's "What goes where" follows one operational catchment.
+- **Checked against the Power BI's own data:** all 56 rows (33 figures, 23 actions) are the same as its EA
+  Inspection KPIs and EA Inspection Actions tables, and every one of the 92 waterbodies is in the same
+  operational catchment as in its WFD 2025 Classifications table. Each operational catchment's actions add up
+  to its Total (582, 581 and 15).
+- **The admin page's map** lists the new tab's panels and tables (diagram.yaml).
+- **The local database** was backed up first (`backups/before-powerbi-update-step-4-2026-12-18.dump`). The schema
+  was applied (two new tables, one new column, nothing deleted). Two uploads were approved: upload 71, the EA's
+  file (33 figures and 23 actions, all for North Devon), and upload 72, Location Text (only the period, "Oct 2020
+  to Aug 2026"). Then everything was published.
+- Tests: 316 passing.
+
+**On the live server, after updating the code:** run `schema apply`. Upload `EA Regulatory Enforcement.xlsx` to
+**EA inspections of farms**. Then download **Location Text** from the local admin page and upload it there (or
+type the period into the live one's). Until then, the tab's tables are empty and its text gives no period.
 
 ---
 

@@ -345,7 +345,6 @@ th[aria-sort="descending"] button::after { content: "▼"; opacity: 1; font-size
 .land-use .risks { grid-template-columns: 1fr; }
 .obstacles { grid-area: obstacles; }
 .obstacles .scroll { max-height: 420px; overflow-y: auto; }
-.discharges .total { font-weight: 700; }
 .farms { grid-area: farms; }
 .livestock { grid-area: livestock; min-height: 220px; }
 .land-use .phosphate { grid-area: phosphate; }
@@ -354,30 +353,67 @@ th[aria-sort="descending"] button::after { content: "▼"; opacity: 1; font-size
 .details tbody th { width: 40%; border-right: 1px solid #d8d8d8; }
 .details tbody td { text-align: right; }
 
-/* Sewerage Data */
+/* Sewerage Data: three sections, as on the Power BI (since 2026): sewage treatment works across the top, then
+   storm overflows and private sewerage. Each has its own tile, with its own "i". */
 .sewerage {
-  grid-template-columns: minmax(0, 542fr) minmax(0, 320fr) minmax(0, 407fr);
-  grid-template-areas:
-    "intermittent intermittent outlets"
-    "discharges discharges outlets"
-    "discharges discharges properties"
-    "continuous phosphate risks"
-    "plans plans plans";
+  grid-template-columns: minmax(0, 3.6fr) minmax(0, 1fr);
+  grid-template-areas: "stw stw" "overflows private";
 }
-.intermittent { grid-area: intermittent; min-height: 70px; }
-.intermittent .head h2, .continuous .head h2 { font-size: 1.05rem; }
-.discharges { grid-area: discharges; min-height: 300px; }
-.outlets { grid-area: outlets; }
-.outlets .map-box { height: 220px; background: #eee; }
-.properties { grid-area: properties; }
-.properties dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 6px; margin: 0; }
-.properties dt { font-weight: 700; }
-.properties dd { margin: 0; }
-.continuous { grid-area: continuous; min-height: 130px; }
-.intermittent .text, .continuous .text { max-height: 130px; overflow-y: auto; }
-.sewerage .phosphate { grid-area: phosphate; }
-.sewerage .risks-panel { grid-area: risks; }
-.plans { grid-area: plans; min-height: 200px; }
+.sewerage .head > h3 { margin: 0; font-size: 1rem; font-weight: 700; line-height: 1.25; }
+.sewerage dl { margin: 0; }
+.sewerage dt { font-weight: 700; }
+.sewerage dd { margin: 0; }
+.tile { display: flex; align-items: flex-start; gap: 6px; }
+.tile .risks { flex: 1 1 auto; grid-template-columns: minmax(0, 1fr); }
+.tile .risks li { min-height: 84px; }
+.stw {
+  grid-area: stw; display: grid; gap: 8px 12px; align-items: start;
+  grid-template-columns: minmax(0, 374fr) minmax(0, 452fr) minmax(0, 170fr);
+  grid-template-areas: "head head head" "works permits tile" "estimates estimates estimates" "plans plans flags";
+}
+.stw > .head { grid-area: head; margin: 0; }
+.stw .public { margin: 0 0 0 auto; white-space: nowrap; }
+.works { grid-area: works; }
+.permits { grid-area: permits; }
+.stw > .tile { grid-area: tile; }
+.works, .permits { max-height: 190px; overflow-y: auto; }
+.estimates { grid-area: estimates; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 32px; }
+.estimates p { margin: 0; }
+.estimates .info { margin-left: auto; }
+.plans { grid-area: plans; }
+.flags { grid-area: flags; }
+.flags dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 8px; }
+.overflows {
+  grid-area: overflows; display: grid; gap: 8px 12px; align-content: start;
+  grid-template-columns: minmax(0, 389fr) minmax(0, 160fr) minmax(0, 273fr);
+  grid-template-areas: "head tile outlets" "text tile outlets" "discharges discharges outlets";
+  grid-template-rows: auto 1fr auto;
+}
+.overflows > .head { grid-area: head; margin: 0; }
+.overflows > .intermittent { grid-area: text; }
+.overflows > .tile { grid-area: tile; }
+.discharges { grid-area: discharges; }
+.outlets { grid-area: outlets; display: flex; flex-direction: column; }
+.outlets .map-box { flex: 1 0 260px; margin: 0; background: #eee; }
+.private { grid-area: private; display: flex; flex-direction: column; gap: 10px; }
+.private .head { margin: 0; }
+.private dd { margin-bottom: 6px; }
+.private .tile { margin-top: auto; }
+
+/* EA Inspections, as on the Power BI (since 2026): a line about the operational catchment across the top, then its
+   figures in four tables down the left, and a map of it on the right */
+.inspections {
+  grid-template-columns: minmax(0, 422fr) minmax(0, 523fr);
+  grid-template-areas: "intro intro" "tables map";
+}
+.inspections-intro { grid-area: intro; }
+.inspections-intro p { margin: 0; font-weight: 600; }
+.inspection-tables { grid-area: tables; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.inspection-tables .head h2 { font-size: 1.05rem; }
+.inspection-tables tbody :is(th, td), .inspection-tables tfoot :is(th, td) { border-bottom: 1px solid #d8d8d8; }
+.inspection-tables th { padding-right: 16px; }
+.inspection-map { grid-area: map; display: flex; flex-direction: column; }
+.inspection-map .map { flex: 1 0 420px; }
 
 /* ---------------------------------------------------------------------------
    The Catchment Dashboard: one big map, with the panels laid over it
@@ -513,7 +549,11 @@ th[aria-sort="descending"] button::after { content: "▼"; opacity: 1; font-size
   .tabs a { flex: 1 0 auto; width: auto; height: 46px; font-size: 1rem; }
   .catchment-page { grid-template-columns: minmax(0, 1fr); }
   .grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: none; }
-  main .grid > .panel { grid-area: auto; }
+  main .grid > .panel, main .grid > .inspection-tables { grid-area: auto; }
+  .stw, .overflows { display: flex; flex-direction: column; align-items: stretch; }  /* in the page's order */
+  .stw > .head { flex-wrap: wrap; }
+  .stw .public { margin-left: 0; white-space: normal; }
+  .tile { max-width: 320px; }
   .why, .now, .hypothesis { min-height: 160px; }
   .overview-map .map { min-height: 420px; }
   .title-bar { font-size: 2rem; }

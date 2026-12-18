@@ -3,7 +3,8 @@ ecological status, the counts on the Overview, the EA scoring grid (its
 values, thresholds and statuses, from the EA's facts), the ranking, the Risk
 Levels tiles, the livestock ratings, the habitat shares, the failing elements
 and reasons, the phosphate sources, the storm overflow spills, the points on
-the small maps, the Catchment Dashboard's totals for the whole location or one
+the small maps, the Sewerage Data page's treatment works, permits and priority flags, the EA Inspections
+tab's tables for the waterbody's operational catchment, the Catchment Dashboard's totals for the whole location or one
 of its operational catchments, and Intervention Management's summary and lists
 of waterbodies.
 
@@ -44,12 +45,21 @@ ESME = "esme_indicators"
 PHOSPHATE = "phosphate_sources"
 PHOSPHATE_SPLIT = "phosphate_point_diffuse"
 IMPROVEMENTS = "sewerage_improvements"
+TREATMENT_WORKS = "treatment_works"  # SWW's treatment works and their phosphate permits
 WATERBODY_FIGURES = "waterbody_figures"  # the Waterbody Lookup's: 2025 class, river system, farms and sewerage properties
 LATEST_CLASSES = "ea_latest_classes"  # the EA's 2025 invertebrates class, from its file for all of England
 LOCATION_TEXT = "location_text"
+INSPECTION_FIGURES = "ea_inspection_figures"  # the EA's inspections of farms, by operational catchment (kept by location)
+INSPECTION_ACTIONS = "ea_inspection_actions"
+# The EA Inspections tab's tables of figures, in order, as on the Power BI. A figure goes in the last table whose word is
+# in its name (so "Number of enforcement actions / non-compliant inspections" is Enforcement), or else Inspections. By
+# words rather than by each figure's name, as the names have years in (e.g. "Total EA inspections (2020 to 2026)"), so
+# a new file's figures still go in the right table.
+INSPECTION_TABLES = {"Inspections": None, "Compliance": "compliance", "Enforcement": "enforcement"}
+INSPECTION_TOTAL = "Total"  # the actions' total, the Enforcement actions table's last row
 INTERVENTION_TYPES = "intervention_types"
 INTERVENTION_WATERBODIES = "intervention_waterbodies"
-OVERFLOW_YEARS = 5  # years of storm overflow spills shown
+OVERFLOW_YEARS = 3  # years of storm overflow spills in the Sewerage Data page's table, as on the Power BI (since 2026)
 ECOLOGICAL = "Ecological"  # the classification item the maps are coloured by
 CLASSIFICATION_YEARS = 3  # years shown in the "EA Ecological Classification" panel
 SCORING_YEARS = 4  # years shown on the EA Data page, besides "Latest"
@@ -123,12 +133,15 @@ ESME_COLUMNS = {
 ESME_RULE = "ESME"  # their rule in Rating Values
 LIVESTOCK_DENSITY = "Livestock density"  # rules in Rating Bands that aren't a tile's
 HABITAT_COVERAGE = "Habitat coverage"
-# The Sewerage Data page's Source of Phosphate groups, in order.
+# SAGIS's split of the phosphate (Phosphate Continuous and Diffuse), in order.
 DISCHARGES = ["Continuous", "Diffuse"]
 CONTINUOUS = "Continuous"  # SAGIS's share of the phosphate from treated sewage (the SWW Treated Sewage tile)
 TREATED_SEWAGE_YEAR = 2025  # the SAGIS year the SWW Treated Sewage tile uses, as on the Power BI
 PHOSPHATE_ITEM = "Phosphate"  # the classification item of EA Measures' phosphate measure
 MAIN_PRESSURE_NONE = "N/A"  # Main pressure where the lookup has none and the waterbody is at Good, as its info says
+# The Sewerage Data page's Priority Flags: each one's label, and its column in Sewerage Improvements.
+PRIORITY_FLAGS = {"Bathing water": "bathing_water", "Shellfish water": "shellfish_water",
+                  "Ecological priority": "ecological_priority"}
 
 # Failing elements: the original's ten items (its "Failing Parameters" measures), when Moderate, Poor or Bad in the
 # catchment's latest classification year. Matched ignoring case, as Power BI does (the EA writes e.g. "Dissolved
@@ -192,11 +205,24 @@ class Discharges:
     sites: list[tuple[str, dict[int, float]]]  # (overflow, year -> hours), for those with any hours
     company: str | None  # the water company, if there's only one
 
-    def year_total(self, year: int) -> float:
-        return sum(by_year.get(year, 0) for _, by_year in self.sites)
+    def year_total(self, year: int) -> float | None:
+        """The hours all the overflows spilled that year, or None if none of them has a figure for it (left blank, as
+        on the Power BI)."""
+        hours = [by_year[year] for _, by_year in self.sites if year in by_year]
+        return math.fsum(hours) if hours else None
 
-    def total(self) -> float:
-        return sum(sum(by_year.values()) for _, by_year in self.sites)
+
+@dataclass
+class Inspections:
+    """The EA Inspections tab's figures, for the operational catchment a waterbody is in."""
+    area: str | None  # the operational catchment, if the waterbody has one
+    tables: list[tuple[str, list[tuple[str, float | None]]]]  # Inspections, Compliance, Enforcement: (figure, value)
+    actions: list[tuple[str, int | None]]  # the Enforcement actions table: (kind, how many)
+    total: int | None  # all the actions, as the EA's file gives it (None if it has no Total row)
+
+    @property
+    def found(self) -> bool:
+        return any(rows for _, rows in self.tables) or bool(self.actions) or self.total is not None
 
 
 @dataclass
@@ -526,12 +552,12 @@ class Figures:
         return Discharges(years, sorted(sites.items()), companies.pop() if len(companies) == 1 else None)
 
     def outlets(self, catchment_id: str) -> list[tuple[float, float, str]]:
-        """Where the overflows in the discharges table are, from their latest year: (latitude, longitude, name)."""
-        shown = {site for site, _ in self.discharges(catchment_id).sites}
+        """Where the catchment's overflows are, from their latest year: (latitude, longitude, name). Every overflow
+        with spill hours in any year, as the Power BI's map has every year (the table has only the last few)."""
         points = []
         for name, rows in sorted(self.overflows(catchment_id).items()):
             placed = [row for row in rows if row["latitude"] is not None]
-            if name in shown and placed:
+            if placed and any(row["spill_hours"] is not None for row in rows):
                 latest = max(placed, key=lambda row: row["year"])
                 points.append((latest["latitude"], latest["longitude"], name))
         return points
@@ -693,6 +719,12 @@ class Figures:
         latest = self.latest_phosphate(catchment_id)
         return share / 100 * latest if share is not None and latest is not None else None
 
+    def stw_phosphate(self, catchment_id: str) -> list[tuple[int, float | None]]:
+        """The Sewerage Data page's estimated phosphate (mg/l) from treatment works, for each of SAGIS's years (2025 and
+        2030, if there are none): (year, its treated_sewage_phosphate), None where there's no figure."""
+        years, _ = self.phosphate_discharges(catchment_id)
+        return [(year, self.treated_sewage_phosphate(catchment_id, year)) for year in years or [TREATED_SEWAGE_YEAR, 2030]]
+
     def main_pressure(self, catchment_id: str) -> str | None:
         """The main pressure stopping the catchment reaching Good, as the Waterbody Lookup has it (e.g. Mix), or N/A
         where it has none and the catchment is at Good. None if neither."""
@@ -797,6 +829,63 @@ class Figures:
         named = [{**row, "site_name": site if sites[site] == 1 else f"{site} ({row['unique_id']})"}
                  for row in rows for site in [row["site_name"] or row["unique_id"]]]
         return sorted(named, key=lambda row: row["site_name"].lower())
+
+    def treatment_works(self, catchment_id: str) -> list[dict[str, Any]]:
+        """The water company's treatment works that discharge into the catchment, by name, each with the phosphate
+        limit on its permit now (`limit`): its AMP8 limit, or its AMP7 limit if it has none for AMP8, as the Power BI's
+        Current Phosphate Limit. None if it has neither."""
+        dataset = self.location.dataset(TREATMENT_WORKS)
+        rows = dataset.rows_for(catchment_id) if dataset else []
+        return [{**row, "limit": row["amp8_limit"] if row["amp8_limit"] is not None else row["amp7_limit"]}
+                for row in sorted(rows, key=lambda row: row["works_name"])]
+
+    def priority_flags(self, catchment_id: str) -> list[tuple[str, str | None]]:
+        """The Sewerage Data page's Priority Flags: (label, Y or N) for each. Y if any of the catchment's overflows in
+        Water UK's plan has Y, otherwise N (also where it has none, as on the Power BI). None where its overflows
+        have no value at all, e.g. if the plan was uploaded before the flags were read, or there's no plan."""
+        dataset = self.location.dataset(IMPROVEMENTS)
+        if not dataset:
+            return [(label, None) for label in PRIORITY_FLAGS]
+        rows = dataset.rows_for(catchment_id)
+        flags = []
+        for label, column in PRIORITY_FLAGS.items():
+            values = [str(row[column]).strip().casefold() for row in rows if row[column] is not None]
+            flags.append((label, "Y" if "y" in values else "N" if values or not rows else None))
+        return flags
+
+    def inspections(self, catchment: dict[str, Any] | None) -> Inspections:
+        """The EA Inspections tab's tables for the operational catchment the catchment is in, from the location's rows of
+        EA Inspection Figures and EA Inspection Actions. Each is A to Z, as on the Power BI, with the actions' Total
+        last. Empty before a catchment is chosen."""
+        area = catchment["operational_catchment"] if catchment else None
+        found = self._area_rows(INSPECTION_FIGURES, area)
+        tables: dict[str, list[tuple[str, float | None]]] = {title: [] for title in INSPECTION_TABLES}
+        for row in sorted(found, key=lambda row: row["metric"].casefold()):
+            name = row["metric"].casefold()
+            title = next((t for t, word in reversed(INSPECTION_TABLES.items()) if word and word in name), "Inspections")
+            tables[title].append((row["metric"], row["value"]))
+        actions, total = [], None
+        for row in sorted(self._area_rows(INSPECTION_ACTIONS, area), key=lambda row: row["action"].casefold()):
+            if row["action"].casefold() == INSPECTION_TOTAL.casefold():
+                total = row["value"]
+            else:
+                actions.append((row["action"], row["value"]))
+        return Inspections(area, list(tables.items()), actions, total)
+
+    def _area_rows(self, table: str, area: str | None) -> list[dict[str, Any]]:
+        """A table about operational catchments: the location's rows for this one."""
+        dataset = self.location.dataset(table)
+        if not dataset or not area:
+            return []
+        return [row for row in dataset.rows_for(self.location.id) if row["operational_catchment"] == area]
+
+    def area_catchments(self, catchment: dict[str, Any] | None) -> list[str]:
+        """The IDs of the location's catchments in the same operational catchment as this one (every one before a
+        catchment is chosen, and just this one if it has no operational catchment)."""
+        if not catchment:
+            return [c["id"] for c in self.location.catchments]
+        area = catchment["operational_catchment"]
+        return [c["id"] for c in self.location.catchments if area and c["operational_catchment"] == area] or [catchment["id"]]
 
     def company(self) -> str | None:
         """The water company, if the location's storm overflows all belong to one."""

@@ -52,7 +52,8 @@ def test_the_rows_are_in_blocks_by_what_each_row_is_about():
     # Every table on the page has a section (none in Other tables).
     assert list(sections) == ["Locations", "Catchments", "Common to all", "Rules"]
     assert [s["about"] for s in model["sections"]] == ["location", "catchment", "everything", "everything"]
-    assert sections["Locations"] == ["locations", "intervention_types", "location_text"]
+    assert sections["Locations"] == ["locations", "intervention_types", "ea_inspection_figures", "ea_inspection_actions",
+                                     "location_text"]
     assert sections["Locations"][0] == "locations"  # each block's list first, without a subgroup
     assert sections["Catchments"][0] == "catchments"
     assert sections["Common to all"] == ["datasets"]
@@ -72,7 +73,8 @@ def test_the_rows_are_in_blocks_by_what_each_row_is_about():
     assert tables["livestock"]["subgroup"] == "Land and farming"
     assert tables["catchments"]["subgroup"] is None
     locations = next(s for s in model["sections"] if s["title"] == "Locations")
-    assert [g["title"] for g in locations["subgroups"]] == ["Interventions", "Text we write"]
+    assert [g["title"] for g in locations["subgroups"]] == [
+        "Interventions", "EA inspections of farms, by operational catchment", "Text we write"]
     assert tables["rating_bands"]["subgroup"] is None  # Rules has no subgroups
     assert [t["name"] for t in model["tables"]] == [name for names in sections.values() for name in names]
 
@@ -181,7 +183,7 @@ def test_the_model_has_every_link():
     links = {(l["from"], l["column"], l["to"], l["kind"]) for l in model["links"]}
     data_tables = [t["name"] for t in model["tables"] if t["kind"] == "data"]
     by_catchment = [t["name"] for t in model["tables"] if t["kind"] == "data" and any(c["name"] == "catchment_id" for c in t["columns"])]
-    by_location = {"location_text", "intervention_types"}  # about a whole location
+    by_location = {"location_text", "intervention_types", "ea_inspection_figures", "ea_inspection_actions"}  # about a whole location
     assert set(data_tables) - set(by_catchment) == by_location
     assert {(name, "catchment_id", "catchments", "id") for name in by_catchment} <= links
     assert {(name, "location_id", "locations", "id") for name in by_location} <= links

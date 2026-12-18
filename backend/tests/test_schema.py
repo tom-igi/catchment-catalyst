@@ -233,6 +233,8 @@ def test_tables_filled_from_a_source_file_say_which():
         "phosphate_sources": "sagis_phosphate",
         "phosphate_point_diffuse": "sagis_phosphate", "sewerage_improvements": "water_company_plans",
         "ea_facts": "ea_classification_facts", "ea_latest_classes": "ea_latest_classification",
+        "treatment_works": "sww_permits",
+        "ea_inspection_figures": "ea_inspections", "ea_inspection_actions": "ea_inspections",
     }
     assert not set(schema.input_tables) & set(schema.excel_tables)  # not uploaded 1 to 1 as well
     with pytest.raises(SchemaError) as error:

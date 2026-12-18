@@ -48,6 +48,10 @@ class SourceRow:
     cells: dict[str, Any]  # heading (as the input names it) -> value
     catchment_id: str = ""
     sheet: str = ""  # for an input that reads several sheets, the sheet it's on
+    # For an input whose rows are about an operational catchment (`by_operational_catchment`): a location with
+    # waterbodies in it, and its name as the Catchments table has it. A row for several locations is in once for each.
+    location_id: int | None = None
+    area: str = ""
 
     @property
     def where(self) -> str:
@@ -93,6 +97,10 @@ class Input:
     more_sheets: dict[str, tuple[str, ...]] = field(default_factory=dict)
     table_sheets: dict[str, str] = field(default_factory=dict)  # a table that's from another of the sheets -> it
     uses_rules: bool = False  # work_out is given the rules too
+    # Each row is about an EA operational catchment (e.g. Torridge), named in `waterbody_heading`, not one waterbody:
+    # it's matched to the Catchments table's operational catchments, and goes to every location with a waterbody in
+    # it (each row has their location_id and its name, `area`), for tables about a whole location.
+    by_operational_catchment: bool = False
 
     @property
     def tables(self) -> list[str]:
@@ -100,7 +108,14 @@ class Input:
 
     @property
     def match_step(self) -> Step:
-        """How each row's catchment_id is found: the first step for every table."""
+        """How each row's catchment_id (or location_id) is found: the first step for every table."""
+        if self.by_operational_catchment:
+            return Step(
+                ("location_id", "operational_catchment"), (self.waterbody_heading,),
+                "Matched to the operational catchments in the Catchments table, by name, and given to each location "
+                "with a waterbody in it. Rows for anywhere else are left out, and the preview lists them.",
+                self.match,
+            )
         area = f" and its {self.area_heading} (as waterbody names repeat across England)" if self.area_heading else ""
         return Step(
             ("catchment_id",), (self.waterbody_heading, *([self.area_heading] if self.area_heading else [])),
@@ -129,8 +144,11 @@ class Input:
         sheets = [(self.sheet, self.headings), *self.more_sheets.items()]
         rows = [row for found in read_sheets(data, file_name, sheets, by_name=bool(self.more_sheets)) for row in found]
         notes, problems = [], []
-        matched = _match(conn, schema, self.waterbody_heading, self.by_id, self.one_row_each, rows, notes, problems,
-                         area_heading=self.area_heading)
+        if self.by_operational_catchment:
+            matched = _match_operational(conn, schema, self.waterbody_heading, rows, notes)
+        else:
+            matched = _match(conn, schema, self.waterbody_heading, self.by_id, self.one_row_each, rows, notes, problems,
+                             area_heading=self.area_heading)
         if problems:
             raise UploadError(problems)
         extra = ()
@@ -278,10 +296,11 @@ def _match(conn, schema: Schema, heading: str, by_id: bool, one_row_each: bool, 
         by_name.setdefault(heading_key(catchment_id if by_id else name), []).append((catchment_id, name))
         areas[catchment_id] = area
 
-    matched, left_out, elsewhere, first_line = [], [], [], {}
+    matched, left_out, elsewhere, first_line, unnamed = [], [], [], {}, 0
     for row in rows:
         name = row.cells.get(heading)
         if name is None:
+            unnamed += 1
             continue
         found = by_name.get(heading_key(name), [])
         if found and area_heading:
@@ -309,6 +328,11 @@ def _match(conn, schema: Schema, heading: str, by_id: bool, one_row_each: bool, 
         first_line.setdefault(row.catchment_id, row.line)
         matched.append(row)
 
+    if unnamed:
+        notes.append(
+            f"{_count(unnamed, 'row')} {'has' if unnamed == 1 else 'have'} no {heading}, so "
+            f"{'it is' if unnamed == 1 else 'they are'} left out."
+        )
     if left_out:
         notes.append(
             f"{_count(len(left_out), 'row')} {'isn' if len(left_out) == 1 else 'aren'}'t for a catchment in the Catchments "
@@ -324,6 +348,58 @@ def _match(conn, schema: Schema, heading: str, by_id: bool, one_row_each: bool, 
     if without and matched:
         notes.append(f"The file has no row for {_count(len(without), 'catchment')} in the Catchments table: {_listed(without)}.")
     return matched
+
+
+def _match_operational(conn, schema: Schema, heading: str, rows: list[SourceRow], notes: list[str]) -> list[SourceRow]:
+    """The rows for an operational catchment with a waterbody in a location: a row for each such location, with its ID
+    and the operational catchment's name as the Catchments table has it. Notes say what was left out."""
+    catchments, locations = schema.metadata.tables["catchments"], schema.metadata.tables["locations"]
+    names: dict[str, str] = {}  # by heading_key -> as the Catchments table has it
+    where: dict[str, set[int]] = {}  # the same -> the locations with a waterbody in it
+    in_location = _locations_of(conn, locations)
+    for catchment_id, name in conn.execute(
+        sa.select(catchments.c.id, catchments.c.operational_catchment).where(catchments.c.operational_catchment.is_not(None))
+    ):
+        names.setdefault(heading_key(name), name)
+        where.setdefault(heading_key(name), set()).update(in_location.get(catchment_id, ()))
+
+    matched, unnamed, unknown, nowhere = [], 0, [], []
+    for row in rows:
+        name = row.cells.get(heading)
+        if name is None:
+            unnamed += 1
+            continue
+        key = heading_key(name)
+        if key not in names:
+            unknown.append(str(name))
+            continue
+        if not where[key]:
+            nowhere.append(names[key])
+            continue
+        for location_id in sorted(where[key]):
+            matched.append(SourceRow(row.line, row.cells, sheet=row.sheet, location_id=location_id, area=names[key]))
+
+    if unnamed:
+        notes.append(f"{_count(unnamed, 'row')} {'has' if unnamed == 1 else 'have'} no {heading}, so "
+                     f"{'it is' if unnamed == 1 else 'they are'} left out.")
+    if unknown:
+        unknown = list(dict.fromkeys(unknown))
+        notes.append(f"Rows for {_count(len(unknown), 'operational catchment')} that {'isn' if len(unknown) == 1 else 'aren'}'t in "
+                     f"the Catchments table are left out: {_listed(unknown)}.")
+    if nowhere:
+        nowhere = list(dict.fromkeys(nowhere))
+        notes.append(f"Rows for {_count(len(nowhere), 'operational catchment')} with no waterbody in a location are left out: "
+                     f"{_listed(nowhere)}.")
+    return matched
+
+
+def _locations_of(conn, locations: sa.Table) -> dict[str, set[int]]:
+    """Each catchment ID -> the locations it's in."""
+    found: dict[str, set[int]] = {}
+    for location_id, ids in conn.execute(sa.select(locations.c.id, locations.c.catchment_ids)):
+        for catchment_id in ids or []:
+            found.setdefault(catchment_id, set()).add(location_id)
+    return found
 
 
 def _missing_values(table: sa.Table, rows: list[FileRow]) -> list[str]:

@@ -32,10 +32,13 @@ SIMPLIFY_DEGREES = 0.0001
 COORDINATE_DECIMALS = 5
 WORDS = {"id": "ID", "ids": "IDs", "ea": "EA", "ha": "(ha)", "km": "(km)", "url": "URL"}
 # Panels whose "i" text is in the Datasets table under this name instead of a table's: Risk Levels and the
-# Catchment Ranking are worked out from several tables. Each is collected as a Dataset with no rows, so its "i"
-# button works like any other.
+# Catchment Ranking are worked out from several tables, and so are the Sewerage Data page's tiles (one in each of
+# its sections, each with its own "i") and its estimated phosphate from treatment works. Each is collected as a
+# Dataset with no rows, so its "i" button works like any other.
 INFO_PANELS = {"risk_levels": "Risk Levels", "land_use_risk_levels": "Risk Levels", "main_pressure": "Main Pressure",
-               "catchment_rankings": "Catchment Ranking"}
+               "catchment_rankings": "Catchment Ranking", "sww_treated_sewage": "SWW Treated Sewage",
+               "sww_overflows": "SWW Overflows", "private_sewage": "Private Sewage",
+               "phosphate_from_stws": "Estimated phosphate from STWs"}
 
 
 class PublishProblem(Exception):

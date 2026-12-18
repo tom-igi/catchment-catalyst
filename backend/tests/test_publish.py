@@ -56,7 +56,7 @@ def test_a_page_for_each_tab_and_catchment(database, tmp_path):
     version = site.version(folder)
     assert f'data-geojson="catchments.geojson?v={version}" data-links="river-status/"' in page
 
-    for tab in ["river-status", "ea-data", "land-use", "sewerage"]:
+    for tab in ["river-status", "ea-data", "land-use", "sewerage", "ea-inspections"]:
         page = (folder / tab / "index.html").read_text()  # before a catchment is chosen
         assert "Select a river catchment on the map" in page
         assert f'<a href="../{tab}/" aria-current="page">' in page
@@ -199,10 +199,11 @@ def test_the_risk_levels_info_button_is_a_panels(database, tmp_path):
         conn.execute(sa.text("INSERT INTO datasets (table_name, info_text) VALUES ('risk_levels', '- Livestock: APHA data.'), "
                              "('land_use_risk_levels', '- Runoff: ESME.'), ('main_pressure', 'Mix means both.')"))
     folder = publish(database, tmp_path)
-    for page in ["river-status", "sewerage"]:
-        text = (folder / page / WEST_OKEMENT / "index.html").read_text()
-        assert 'popovertarget="info-risk_levels"' in text and "<h3>Risk Levels</h3>" in text, page
-        assert "<li>Livestock: APHA data.</li>" in text and "<li>Runoff: ESME.</li>" not in text
+    text = (folder / "river-status" / WEST_OKEMENT / "index.html").read_text()
+    assert 'popovertarget="info-risk_levels"' in text and "<h3>Risk Levels</h3>" in text
+    assert "<li>Livestock: APHA data.</li>" in text and "<li>Runoff: ESME.</li>" not in text
+    text = (folder / "sewerage" / WEST_OKEMENT / "index.html").read_text()
+    assert "info-risk_levels" not in text  # its tiles each have their own (test_sewerage_has_the_power_bis_three_sections)
     text = (folder / "land-use" / WEST_OKEMENT / "index.html").read_text()
     assert 'popovertarget="info-land_use_risk_levels"' in text and "<h3>Risk Levels</h3>" in text
     assert "<li>Runoff: ESME.</li>" in text and "<li>Livestock: APHA data.</li>" not in text
@@ -310,16 +311,25 @@ def test_sewerage_shows_each_overflows_hours_a_year(database, tmp_path):
             overflow(2022, "YARNSCOMBE", 1462.5),
             overflow(2021, "YARNSCOMBE", None),  # no figure that year
             overflow(2021, "NO MONITOR", None),  # no figures at all: left out, as on the original
+            overflow(2024, "SOMEWHERE ELSE", 4.0),
+            overflow(2021, "OLD ONE", 7.0, latitude=50.9),  # only in a year before the table's
         ])
     folder = publish(database, tmp_path)
     page = (folder / "sewerage" / WEST_OKEMENT / "index.html").read_text()
     assert "South West Water Intermittent Sewage Discharges (hrs per year)" in page
-    assert '<th scope="col" data-type="number" class="num">2021</th>' in page
+    # The last three years of the returns, as on the Power BI: a Total row, but no Total column.
+    assert re.findall(r'<th scope="col" data-type="number" class="num">(\d+)</th>', page) == ["2022", "2023", "2024"]
+    table = page.split("Intermittent Sewage Discharges")[1].split("</table>")[0]
+    assert '<th scope="row">Total</th>' in table and 'class="num">Total</th>' not in table
     assert ">1463</td>" in page  # 1462.5, rounded half up as on the original
-    assert ">3026</td>" in page  # 2022's total
-    assert ">5922</td>" in page  # everything
-    assert "NO MONITOR" not in page
-    assert 'data-points=\'[[50.97, -4.0, "HIGH BICKINGTON"], [50.96, -4.0, "YARNSCOMBE"]]\'' in page  # the latest place
+    assert '<td class="num">3026</td>' in page  # 2022's total
+    assert '<td class="num">2896</td>' in page and '<td class="num">4</td>' in page  # 2023's and 2024's
+    assert "NO MONITOR" not in page and "<td>OLD ONE</td>" not in page
+    numbers = figures.Figures(gather(database))
+    assert numbers.discharges(WEST_OKEMENT).year_total(2021) is None  # nothing that year: blank, not 0
+    # The map has every overflow with a figure in any year, as the Power BI's has every year, at its latest place.
+    assert 'data-points=\'[[50.97, -4.0, "HIGH BICKINGTON"], [50.9, -4.0, "OLD ONE"], [50.96, -4.0, "SOMEWHERE ELSE"], ' \
+           '[50.96, -4.0, "YARNSCOMBE"]]\'' in page
     page = (folder / "sewerage" / EAST_OKEMONT / "index.html").read_text()
     assert "HIGH BICKINGTON" not in page
 
@@ -797,13 +807,130 @@ def test_sewerage_shows_the_properties_plans_and_location_text(database, tmp_pat
                                         "about_waterbody_dashboard": "Email someone@example.org"}])
     page = (publish(database, tmp_path) / "sewerage" / WEST_OKEMENT / "index.html").read_text()
     assert "<dt>Properties on Private Sewerage:</dt><dd>500</dd>" in page
-    assert "<dd>54,478</dd>" in page  # with a thousands separator, as on the original
+    assert "<strong>Properties on public sewerage:</strong> 54,478" in page  # with a thousands separator, as on the original
     assert "<dt>Private sewerage per ha of catchment:</dt><dd>0.16</dd>" in page  # of its 3,174.75 ha, from its outline
     assert '<li class="risk-medium"><span class="risk-name">Private Sewage</span><span class="risk-level">Medium</span></li>' in page
     assert "<td>HIGH BICKINGTON STW</td>" in page
     assert "<td>OKEHAMPTON STW (SWW0562)</td>" in page and "<td>OKEHAMPTON STW (SWW0563)</td>" in page  # a site with two
     assert "<p>When it rains.</p>" in page
     assert 'Email <a href="mailto:someone@example.org">someone@example.org</a>' in page  # the text under the dashboard
+
+
+def test_ea_inspections_shows_the_operational_catchments_figures(database, tmp_path):
+    here = location_id(database)
+    figure = {"location_id": here, "operational_catchment": "Torridge"}
+    insert(database, "ea_inspection_figures", [
+        {**figure, "metric": "Total EA inspections (2020 to 2026)", "value": 325},
+        {**figure, "metric": "Average number of EA inspections per year", "value": 56},
+        {**figure, "metric": "Total number of farms", "value": 1649},
+        {**figure, "metric": "Overall non-compliance rate", "value": 0.7},
+        {**figure, "metric": "SSAFO slurry non-compliance", "value": 0.24},
+        {**figure, "metric": "Number of enforcement actions", "value": 6},
+        {**figure, "metric": "Number of enforcement actions / non-compliant inspections", "value": 0.03},
+        {"location_id": here, "operational_catchment": "Taw and North Devon Streams", "metric": "Total number of farms", "value": 2552},
+    ])
+    insert(database, "ea_inspection_actions", [
+        {**figure, "action": "Total", "value": 581},
+        {**figure, "action": "Slurry stores", "value": 163},
+        {**figure, "action": "Clean & dirty water separation", "value": 76},
+        {"location_id": here, "operational_catchment": "Taw and North Devon Streams", "action": "Other", "value": 150},
+    ])
+    insert(database, "location_text", [{"location_id": here, "ea_inspections_period": "Oct 2020 to Aug 2026"}])
+    folder = publish(database, tmp_path)
+    page = (folder / "ea-inspections" / WEST_OKEMENT / "index.html").read_text()
+    assert f'<a href="../../ea-inspections/{WEST_OKEMENT}/" aria-current="page">EA Inspections</a>' in page
+    assert ("<p>This waterbody is part of the Torridge operational catchment. The regulatory data shown below is for\n"
+            "      this operational catchment for the period Oct 2020 to Aug 2026.</p>") in page
+
+    # Four tables, as on the Power BI: each figure by the words in its name, A to Z; the actions' Total last.
+    tables = page.split('<div class="inspection-tables">')[1].split('<section class="panel white inspection-map">')[0]
+    shown = [(title, re.findall(r'<tr><th scope="row">([^<]+)</th><td class="num">([^<]*)</td></tr>', body))
+             for title, body in re.findall(r"<h2>([^<]+)</h2>(.*?)</section>", tables, flags=re.S)]
+    assert shown == [
+        ("Inspections", [("Average number of EA inspections per year", "56"), ("Total EA inspections (2020 to 2026)", "325"),
+                         ("Total number of farms", "1,649")]),
+        ("Compliance", [("Overall non-compliance rate", "0.7"), ("SSAFO slurry non-compliance", "0.24")]),
+        ("Enforcement", [("Number of enforcement actions", "6"),
+                         ("Number of enforcement actions / non-compliant inspections", "0.03")]),
+        ("Enforcement actions", [("Clean &amp; dirty water separation", "76"), ("Slurry stores", "163"), ("Total", "581")]),
+    ]
+    assert "<tfoot>" in tables.split("Enforcement actions")[1]  # the Total, under the actions
+
+    # The map of the operational catchment: its waterbodies, this one outlined; it can't be clicked.
+    (inspection_map,) = re.findall(r'<div id="inspection-map"[^>]*>', page)
+    assert 'data-focus="' in inspection_map and set(re.search(r'data-focus="([^"]+)"', inspection_map)[1].split(",")) == {
+        WEST_OKEMENT, EAST_OKEMONT}
+    assert f'data-outlined="{WEST_OKEMENT}"' in inspection_map and 'data-selected=""' in inspection_map
+    assert "data-links" not in inspection_map
+    assert 'aria-label="Map of the waterbodies in Torridge operational catchment, coloured by ecological status"' in inspection_map
+    assert "<h2>Torridge operational catchment</h2>" in page
+    assert page.count('id="map"') == 1  # the map down the left keeps its own
+
+    page = (folder / "ea-inspections" / "index.html").read_text()  # before a catchment is chosen
+    assert ("The regulatory data on this tab is for the operational catchment a waterbody is in, for the period "
+            "Oct 2020 to Aug 2026.") in page
+    assert '<tr><th scope="row">' not in page
+    assert "data-focus" not in re.search(r'<div id="inspection-map"[^>]*>', page)[0]  # the whole location
+
+
+def test_ea_inspections_says_when_there_are_no_figures(database, tmp_path):
+    page = (publish(database, tmp_path) / "ea-inspections" / WEST_OKEMENT / "index.html").read_text()
+    assert ("This waterbody is part of the Torridge operational catchment. There is no regulatory data for this\n"
+            "      operational catchment yet.") in page
+    for title in ["Inspections", "Compliance", "Enforcement", "Enforcement actions"]:
+        assert f"<h2>{title}</h2>" in page
+
+
+def test_sewerage_has_the_power_bis_three_sections(database, tmp_path):
+    # Sewage treatment works: SWW's works in the waterbody, each with its limit now (AMP8's, else AMP7's).
+    limits = {"amp7_limit": None, "amp8_limit": None, "amp9_limit": None}
+    insert(database, "treatment_works", [
+        {**limits, "catchment_id": WEST_OKEMENT, "works_number": 1, "works_name": "OKEHAMPTON_STW", "amp7_limit": 0.7, "amp8_limit": 0.25},
+        {**limits, "catchment_id": WEST_OKEMENT, "works_number": 2, "works_name": "BELSTONE_STW", "amp7_limit": 2.0, "amp9_limit": 0.5},
+        {**limits, "catchment_id": WEST_OKEMENT, "works_number": 3, "works_name": "ALSWEAR_STW"},  # no limit: listed, but no permit
+        {**limits, "catchment_id": EAST_OKEMONT, "works_number": 4, "works_name": "ELSEWHERE_STW", "amp8_limit": 1.0},
+    ])
+    insert(database, "ea_facts", facts(*[("Phosphate", 2022, "Phosphate", v) for v in (0.05, 0.057, 0.06)]))
+    insert(database, "phosphate_point_diffuse", [
+        {"catchment_id": WEST_OKEMENT, "source": source, "year": year, "percent": percent}
+        for year, continuous in ((2025, 40.0), (2030, 20.0)) for source, percent in (("Continuous", continuous), ("Diffuse", 100 - continuous))
+    ])
+    # Water UK's overflows: Y if any of the waterbody's is; Unknown or N isn't.
+    insert(database, "sewerage_improvements", [
+        {"catchment_id": WEST_OKEMENT, "unique_id": "SWW1", "site_name": "A", "bathing_water": "N", "shellfish_water": "Y",
+         "ecological_priority": "Unknown"},
+        {"catchment_id": WEST_OKEMENT, "unique_id": "SWW2", "site_name": "B", "bathing_water": "N", "shellfish_water": "N",
+         "ecological_priority": "N"},
+    ])
+    insert(database, "datasets", [{"table_name": name, "info_text": f"About {name}."} for name in (
+        "sww_treated_sewage", "sww_overflows", "private_sewage", "phosphate_from_stws")])
+    numbers = figures.Figures(gather(database))
+    works = numbers.treatment_works(WEST_OKEMENT)
+    assert [(row["works_name"], row["limit"]) for row in works] == [
+        ("ALSWEAR_STW", None), ("BELSTONE_STW", 2.0), ("OKEHAMPTON_STW", 0.25)]  # by name; AMP9 isn't used
+    assert numbers.stw_phosphate(WEST_OKEMENT) == [(2025, pytest.approx(0.0228)), (2030, pytest.approx(0.0114))]
+    assert numbers.priority_flags(WEST_OKEMENT) == [("Bathing water", "N"), ("Shellfish water", "Y"), ("Ecological priority", "N")]
+    assert numbers.priority_flags(EAST_OKEMONT) == [("Bathing water", "N"), ("Shellfish water", "N"), ("Ecological priority", "N")]
+
+    page = (publish(database, tmp_path) / "sewerage" / WEST_OKEMENT / "index.html").read_text()
+    sewerage = page.split('<div class="grid sewerage">')[1]  # not the panels down the left
+    sections = re.findall(r'<section class="panel (\w+) (\w+)">\s*<div class="head">\s*<h2>([^<]+)</h2>', sewerage)
+    assert sections == [("clay", "stw", "Sewage Treatment Works (continuous discharge of treated sewage)"),
+                        ("purple", "overflows", "Storm Overflows (intermittent discharges)"),
+                        ("pink", "private", "Private Sewerage")]
+    assert "<tr><td>ALSWEAR_STW</td></tr>" in page and "ELSEWHERE_STW" not in page
+    assert '<tr><td>BELSTONE_STW</td><td class="num">2</td></tr>' in page
+    assert '<tr><td>OKEHAMPTON_STW</td><td class="num">0.25</td></tr>' in page
+    assert '<td>ALSWEAR_STW</td><td class="num">' not in page  # no limit, so not under Phosphate Permits
+    assert "<strong>Estimated phosphate (mg/l) from STWs 2025:</strong> 0.023" in page
+    assert "<strong>Estimated phosphate (mg/l) from STWs 2030:</strong> 0.011" in page
+    assert "<dt>Shellfish water:</dt><dd>Y</dd>" in page and "<dt>Ecological priority:</dt><dd>N</dd>" in page
+    # One tile in each section, in this order, each with its own "i"; and an "i" for the estimates.
+    assert re.findall(r'<span class="risk-name">([^<]+)</span>', page) == ["SWW Treated Sewage", "SWW Overflows", "Private Sewage"]
+    for name in ("sww_treated_sewage", "sww_overflows", "private_sewage", "phosphate_from_stws"):
+        assert f'popovertarget="info-{name}"' in page and f"<p>About {name}.</p>" in page, name
+    # Gone, as on the Power BI: the Source of Phosphate table and the Continuous Discharge paragraph.
+    assert "Source of Phosphate" not in page and "Continuous Discharge" not in page
 
 
 def test_the_catchment_dashboard_adds_up_the_location(database, tmp_path):

@@ -262,8 +262,10 @@ tables:
       The text in the dashboard's "i" info buttons: one row for each data
       table that has one, plus panels that aren't a table's: Risk Levels on
       River Status (risk_levels) and on Land Use Data (land_use_risk_levels),
-      Main Pressure (main_pressure) and Catchment Ranking
-      (catchment_rankings). A panel's "i" button is
+      Main Pressure (main_pressure), Catchment Ranking (catchment_rankings),
+      and on Sewerage Data each section's tile (sww_treated_sewage,
+      sww_overflows and private_sewage) and the estimated phosphate from
+      treatment works (phosphate_from_stws). A panel's "i" button is
       greyed out until it has a row here. Text can have paragraphs, bullets,
       bold, links, headings and sections, written as described under Location
       Text.
@@ -277,8 +279,10 @@ tables:
           The data table, by its name in the database (shown under its title
           when you click it on the admin page), e.g. livestock. Or a panel:
           risk_levels (River Status's Risk Levels), land_use_risk_levels (Land
-          Use Data's), main_pressure (Main Pressure) or catchment_rankings
-          (Catchment Ranking)
+          Use Data's), main_pressure (Main Pressure), catchment_rankings
+          (Catchment Ranking), or on Sewerage Data sww_treated_sewage,
+          sww_overflows and private_sewage (each section's tile) and
+          phosphate_from_stws (Estimated phosphate from STWs)
       info_text:
         type: text
         example:
@@ -1326,9 +1330,11 @@ data_tables:
     title: Sewerage Improvements
     description: >-
       The water company's planned improvements to its storm overflows, from
-      Water UK's national plan, as it gives them: a row per overflow. Where a
-      site has several overflows into one waterbody, the dashboard names each
-      with its Unique ID.
+      Water UK's national plan, as it gives them: a row per overflow, with
+      whether it's near a bathing or shellfish water or an ecological
+      priority (the Sewerage Data page's Priority Flags). Where a site has
+      several overflows into one waterbody, the dashboard names each with its
+      Unique ID.
     filled_by: input
     input: water_company_plans
     columns:
@@ -1360,6 +1366,156 @@ data_tables:
         type: integer
         example: [10, 10, 9, 10]
         description: Predicted number of spills a year once the work is done
+      bathing_water:
+        type: text
+        example: [N, N, N, N]
+        description: >-
+          Whether it discharges into or near a bathing water, as Water UK
+          gives it: Y or N. The Sewerage Data page's Priority Flags say Y if
+          any of the waterbody's overflows does
+      shellfish_water:
+        type: text
+        example: [N, N, N, N]
+        description: Whether it discharges into or near a shellfish water, as Water UK gives it (Y or N)
+      ecological_priority:
+        type: text
+        example: [Y, N, N, N]
+        description: >-
+          Whether it's an ecological high priority site (Annex 1 of the Storm
+          Overflows Discharge Reduction Plan), as Water UK gives it: Y, N or
+          Unknown
+
+  treatment_works:
+    title: Treatment Works
+    description: >-
+      The water company's sewage treatment works, and the phosphate limits on
+      their permits, as South West Water sent them to the Biosphere in
+      October 2026: a row per works, in the waterbody it discharges into.
+      The Sewerage Data page lists each waterbody's works, and the limit
+      that applies now (AMP8's, or AMP7's if it has none for AMP8).
+    filled_by: input
+    input: sww_permits
+    columns:
+      catchment_id:
+        type: text
+        example: [GB108050014050, GB108050008250, GB108050008230, GB108050014120]
+        primary_key: true
+        references: catchments.id
+      works_number:
+        type: integer
+        example: [53938, 52626, 52671, 52617]
+        primary_key: true
+        description: SWW's number for the works (its WWTW NUMBER)
+      works_name:
+        type: text
+        example: [HARTLAND_STW_HARTLAND, BELSTONE & SOUTH TAWTON_STW_SOUTH TAWTON, HIGHAMPTON_STW_HATHERLEIGH, ALSWEAR NO 1 S T_STW_ALSWEAR]
+        required: true
+        description: SWW's name for the works (its WWTW DESCRIPTION), as the page lists it
+      existing_in_2025:
+        type: text
+        example: [Yes, Yes, null, null]
+        description: SWW's Existing in 2025 column (Yes, or empty)
+      amp7_limit:
+        type: double
+        example: [0.7, 2, null, null]
+        description: The phosphate limit on its permit in AMP7 (2020 to 2025), in mg/l. Empty if it had none
+      amp8_status:
+        type: text
+        example: [Committed, null, Delivered, null]
+        description: SWW's AMP8 column, e.g. Committed or Delivered, for a works with a new limit in AMP8
+      amp8_limit:
+        type: double
+        example: [0.25, null, 3.3, null]
+        description: >-
+          The phosphate limit in AMP8 (2025 to 2030), in mg/l. Where there is
+          one, it's the limit the page shows; otherwise AMP7's
+      amp9_status:
+        type: text
+        example: [null, Under consideration, null, null]
+        description: SWW's AMP9 column, e.g. Under consideration
+      amp9_limit:
+        type: double
+        example: [null, 0.5, null, null]
+        description: The phosphate limit being considered for AMP9 (2030 to 2035), in mg/l. Not shown yet
+
+  # ---------------------------------------------------------------------------
+  #  EA Inspections: the EA's inspections of farms and what came of them, for
+  #  each operational catchment (not each waterbody), so kept by location
+  # ---------------------------------------------------------------------------
+
+  ea_inspection_figures:
+    title: EA Inspection Figures
+    description: >-
+      The Environment Agency's inspections of farms, the share that didn't
+      comply and its enforcement actions, as the EA gave them to the
+      Biosphere for a Freedom of Information request in October 2026: a row
+      per figure for each operational catchment, as it came. The EA
+      Inspections tab shows those of the operational catchment the waterbody
+      is in, in three tables (Inspections, Compliance and Enforcement).
+    filled_by: input
+    input: ea_inspections
+    columns:
+      location_id:
+        type: integer
+        example: [1, 1, 1, 1]
+        primary_key: true
+        references: locations.id
+        description: >-
+          The location with waterbodies in the operational catchment (see the
+          Locations table), e.g. 1 for North Devon
+      operational_catchment:
+        type: text
+        example: [Torridge, Torridge, Torridge, Taw and North Devon Streams]
+        primary_key: true
+        description: The EA operational catchment, as the Catchments table names it
+      metric:
+        type: text
+        example:
+          - Total EA inspections (2020 to 2026)
+          - Overall non-compliance rate
+          - Number of enforcement actions
+          - Total number of farms
+        primary_key: true
+        description: >-
+          The figure, as the EA named it. The tab puts one with "enforcement"
+          in its name under Enforcement, one with "compliance" under
+          Compliance, and the rest under Inspections
+      value:
+        type: double
+        example: [325, 0.7, 6, 2552]
+        description: As it came, e.g. 0.7 for a rate of 70%
+
+  ea_inspection_actions:
+    title: EA Inspection Actions
+    description: >-
+      What the Environment Agency's inspections of farms asked to be done,
+      such as work on slurry stores, from the same file as EA Inspection
+      Figures: a row per kind of action for each operational catchment, and
+      their total, as it came. The EA Inspections tab's Enforcement actions
+      table.
+    filled_by: input
+    input: ea_inspections
+    columns:
+      location_id:
+        type: integer
+        example: [1, 1, 1, 1]
+        primary_key: true
+        references: locations.id
+        description: The location with waterbodies in the operational catchment, e.g. 1 for North Devon
+      operational_catchment:
+        type: text
+        example: [Torridge, Torridge, Torridge, Hartland and Clovelly Streams]
+        primary_key: true
+        description: The EA operational catchment, as the Catchments table names it
+      action:
+        type: text
+        example: [Slurry stores, Silage clamps, Total, Clean & dirty water separation]
+        primary_key: true
+        description: The kind of action, as the EA named it, or Total (shown as the table's last row)
+      value:
+        type: integer
+        example: [163, 96, 581, 2]
+        description: How many
 
   # ---------------------------------------------------------------------------
   #  Intervention Management: the interventions needed across a location
@@ -1631,7 +1787,7 @@ data_tables:
           - "(the Exe's text)"
           - "(the Tamar's text)"
           - "(South Devon's text)"
-        description: Sewerage Data page, what intermittent discharges are (the same for every catchment)
+        description: Sewerage Data page, under Storm Overflows (intermittent discharges), what they are (the same for every catchment)
       continuous_discharge:
         type: text
         example:
@@ -1639,7 +1795,19 @@ data_tables:
           - "(the Exe's text)"
           - "(the Tamar's text)"
           - "(South Devon's text)"
-        description: Sewerage Data page, what continuous discharge is (the same for every catchment)
+        description: >-
+          Not shown at the moment: the Sewerage Data page's Continuous
+          Discharge paragraph, taken off in December 2026 as the original
+          dashboard dropped it. Kept in case it's wanted back
+      ea_inspections_period:
+        type: text
+        example: [Oct 2020 to Aug 2026, (the Exe's), (the Tamar's), (South Devon's)]
+        description: >-
+          The period the EA Inspections tab's figures cover, as its text
+          says: "The regulatory data shown below is for this operational
+          catchment for the period Oct 2020 to Aug 2026." From the note in
+          the EA's file (EA Regulatory Enforcement.xlsx): change it when a new
+          file is uploaded. Left empty, the text doesn't give a period
       about_waterbody_dashboard:
         type: text
         example:

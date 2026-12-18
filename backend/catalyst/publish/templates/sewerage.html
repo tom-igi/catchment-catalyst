@@ -1,108 +1,63 @@
 {% extends "catchment.html" %}
-{% from "macros.html" import heading, risk_levels, points_map with context %}
+{% from "macros.html" import heading, info_button, risk_levels, points_map with context %}
+{#- Three sections, as on the Power BI since 2026: sewage treatment works (continuous discharges of treated
+    sewage), storm overflows (intermittent discharges) and private sewerage, each with its own tile. -#}
+{% macro tile(catchment_id, name) %}
+<div class="tile">
+  {{ risk_levels(figures.risks(catchment_id, [name])) }}
+  {{ info_button(location.dataset(name)) }}
+</div>
+{% endmacro %}
 {% block panels %}
 {% set catchment_id = catchment.id if catchment else "" %}
 {% set discharges = figures.discharges(catchment_id) %}
 {% set company = discharges.company ~ " " if discharges.company else "" %}
+{% set properties = figures.properties(catchment) if catchment else {} %}
+{% set works = figures.treatment_works(catchment_id) %}
 <div class="grid sewerage">
-  <section class="panel clay intermittent">
-    {{ heading("Intermittent Discharges") }}
-    <div class="text">{{ text.get("intermittent_discharges") | formatted }}</div>
-  </section>
-
-  <section class="panel clay discharges">
-    {{ heading(company ~ "Intermittent Sewage Discharges (hrs per year)") }}
-    <div class="scroll">
-      <table class="sortable">
-        <thead>
-          <tr>
-            <th scope="col" data-type="text">Site Name</th>
-            {% for year in discharges.years %}
-            <th scope="col" data-type="number" class="num">{{ year }}</th>
-            {% endfor %}
-            <th scope="col" data-type="number" class="num">Total</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for site, by_year in discharges.sites %}
-          <tr>
-            <td>{{ site }}</td>
-            {% for year in discharges.years %}
-            <td class="num" data-sort="{{ by_year.get(year) | sort_value }}">{% if year in by_year %}{{ by_year[year] | hours }}{% endif %}</td>
-            {% endfor %}
-            <td class="num total" data-sort="{{ by_year.values() | sum }}">{{ by_year.values() | sum | hours }}</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-        {% if discharges.sites %}
-        <tfoot>
-          <tr>
-            <th scope="row">Total</th>
-            {% for year in discharges.years %}
-            <td class="num">{{ discharges.year_total(year) | hours }}</td>
-            {% endfor %}
-            <td class="num">{{ discharges.total() | hours }}</td>
-          </tr>
-        </tfoot>
-        {% endif %}
-      </table>
+  <section class="panel clay stw">
+    <div class="head">
+      <h2>Sewage Treatment Works (continuous discharge of treated sewage)</h2>
+      <p class="public"><strong>Properties on {{ discharges.company or "public" }} sewerage:</strong> {{ properties.get("public") | number }}</p>
     </div>
-  </section>
 
-  <section class="panel white outlets">
-    {{ heading(company ~ "Outlet Locations") }}
-    {{ points_map(location, root, catchment, figures.outlets(catchment_id), "#c2187a", "Map of the storm overflow outlets") }}
-  </section>
-
-  <section class="panel clay properties">
-    {% set properties = figures.properties(catchment) if catchment else {} %}
-    <dl>
-      <dt>Properties on {{ discharges.company or "public" }} sewerage:</dt><dd>{{ properties.get("public") | number }}</dd>
-      <dt>Properties on Private Sewerage:</dt><dd>{{ properties.get("private") | number }}</dd>
-      <dt>Private sewerage per ha of catchment:</dt><dd>{{ properties.get("private_per_ha") | number(2) }}</dd>
-    </dl>
-  </section>
-
-  <section class="panel clay continuous">
-    {{ heading("Continuous Discharge") }}
-    <div class="text">{{ text.get("continuous_discharge") | formatted }}</div>
-  </section>
-
-  <section class="panel clay phosphate">
-    {{ heading("Source of Phosphate", info=true, dataset=location.dataset("phosphate_sources")) }}
-    {% set years, groups = figures.phosphate_discharges(catchment_id) %}
-    <div class="scroll">
+    <div class="works scroll">
       <table>
-        <thead>
-          <tr>
-            <th scope="col">Source</th>
-            {% for year in years or [2025, 2030] %}
-            <th scope="col" class="num">{{ year }} (%)</th>
-            {% endfor %}
-          </tr>
-        </thead>
+        <thead><tr><th scope="col">Treatment works in catchment</th></tr></thead>
         <tbody>
-          {% for group, by_year in groups %}
-          <tr>
-            <td>{{ group }}</td>
-            {% for year in years %}
-            <td class="num">{{ by_year.get(year) | number(1) }}</td>
-            {% endfor %}
-          </tr>
+          {% for row in works %}
+          <tr><td>{{ row.works_name }}</td></tr>
           {% endfor %}
         </tbody>
       </table>
     </div>
-  </section>
 
-  <section class="panel navy risks-panel">
-    {{ heading("Risk Levels", info=true, dataset=location.dataset("risk_levels")) }}
-    {{ risk_levels(figures.risks(catchment_id, ["sww_overflows", "private_sewage"])) }}
-  </section>
+    <div class="permits scroll">
+      <div class="head"><h3>Phosphate Permits (mg/l)</h3></div>
+      <table>
+        <thead><tr><th scope="col">Treatment works</th><th scope="col" class="num">Limit</th></tr></thead>
+        <tbody>
+          {% for row in works if row.limit is not none %}
+          <tr><td>{{ row.works_name }}</td><td class="num">{{ row.limit | show }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
 
-  <section class="panel clay plans">
-    {{ heading(company ~ "Asset Improvement Plans", info=true, dataset=location.dataset("sewerage_improvements")) }}
-    <div class="scroll">
+    {{ tile(catchment_id, "sww_treated_sewage") }}
+
+    <div class="estimates">
+      {% for year, value in figures.stw_phosphate(catchment_id) %}
+      <p><strong>Estimated phosphate (mg/l) from STWs {{ year }}:</strong> {{ value | number(3) }}</p>
+      {% endfor %}
+      {{ info_button(location.dataset("phosphate_from_stws")) }}
+    </div>
+
+    <div class="plans scroll">
+      <div class="head">
+        <h3>{{ company }}Asset Improvement Plans</h3>
+        {{ info_button(location.dataset("sewerage_improvements")) }}
+      </div>
       <table class="sortable">
         <thead>
           <tr>
@@ -124,6 +79,71 @@
         </tbody>
       </table>
     </div>
+
+    <div class="flags">
+      <div class="head"><h3>Priority Flags</h3></div>
+      <dl>
+        {% for label, flag in figures.priority_flags(catchment_id) %}
+        <dt>{{ label }}:</dt><dd>{{ flag or "" }}</dd>
+        {% endfor %}
+      </dl>
+    </div>
+  </section>
+
+  <section class="panel purple overflows">
+    {{ heading("Storm Overflows (intermittent discharges)") }}
+    <div class="text intermittent">{{ text.get("intermittent_discharges") | formatted }}</div>
+
+    {{ tile(catchment_id, "sww_overflows") }}
+
+    <div class="discharges scroll">
+      <div class="head"><h3>{{ company }}Intermittent Sewage Discharges (hrs per year)</h3></div>
+      <table class="sortable">
+        <thead>
+          <tr>
+            <th scope="col" data-type="text">Site Name</th>
+            {% for year in discharges.years %}
+            <th scope="col" data-type="number" class="num">{{ year }}</th>
+            {% endfor %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for site, by_year in discharges.sites %}
+          <tr>
+            <td>{{ site }}</td>
+            {% for year in discharges.years %}
+            <td class="num" data-sort="{{ by_year.get(year) | sort_value }}">{% if year in by_year %}{{ by_year[year] | hours }}{% endif %}</td>
+            {% endfor %}
+          </tr>
+          {% endfor %}
+        </tbody>
+        {% if discharges.sites %}
+        <tfoot>
+          <tr>
+            <th scope="row">Total</th>
+            {% for year in discharges.years %}
+            {% set total = discharges.year_total(year) %}
+            <td class="num">{% if total is not none %}{{ total | hours }}{% endif %}</td>
+            {% endfor %}
+          </tr>
+        </tfoot>
+        {% endif %}
+      </table>
+    </div>
+
+    <div class="outlets">
+      <div class="head"><h3>{{ company }}Outlet Locations</h3></div>
+      {{ points_map(location, root, catchment, figures.outlets(catchment_id), "#c2187a", "Map of the storm overflow outlets") }}
+    </div>
+  </section>
+
+  <section class="panel pink private">
+    {{ heading("Private Sewerage") }}
+    <dl>
+      <dt>Properties on Private Sewerage:</dt><dd>{{ properties.get("private") | number }}</dd>
+      <dt>Private sewerage per ha of catchment:</dt><dd>{{ properties.get("private_per_ha") | number(2) }}</dd>
+    </dl>
+    {{ tile(catchment_id, "private_sewage") }}
   </section>
 </div>
 {% endblock %}

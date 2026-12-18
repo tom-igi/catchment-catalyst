@@ -21,7 +21,7 @@ address:
                                                 for the Waterbody Dashboard's postcode search
     <location>/assets/                          styles, scripts, pictures and the map library
 
-where <tab> is river-status, ea-data, land-use or sewerage. Clicking the map
+where <tab> is river-status, ea-data, land-use, sewerage or ea-inspections. Clicking the map
 picks a catchment and stays on the same tab, as in the original.
 
 The folder is built next to the old one and swapped in at the end, so a
@@ -67,6 +67,7 @@ TABS = {
     "ea-data": "EA Data",
     "land-use": "Land Use Data",
     "sewerage": "Sewerage Data",
+    "ea-inspections": "EA Inspections",
 }
 # The four views, as the cards across the top of every page: (folder, name, what it's for, picture in assets/cards/).
 VIEWS = [
