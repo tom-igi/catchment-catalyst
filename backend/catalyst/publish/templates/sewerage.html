@@ -97,7 +97,7 @@
 
   <section class="panel navy risks-panel">
     {{ heading("Risk Levels", info=true, dataset=location.dataset("risk_levels")) }}
-    {{ risk_levels(figures.risks(catchment_id, ["untreated_sewage", "sewage_private"])) }}
+    {{ risk_levels(figures.risks(catchment_id, ["sww_overflows", "private_sewage"])) }}
   </section>
 
   <section class="panel clay plans">

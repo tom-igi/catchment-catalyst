@@ -14,9 +14,14 @@
     <div class="text">{{ words.get("happening_now") | formatted }}</div>
   </section>
 
+  <section class="panel yellow pressure">
+    {{ heading("Main pressure: " ~ (figures.main_pressure(catchment_id) or ""), info=true, dataset=location.dataset("main_pressure")) }}
+  </section>
+
+  {# In the Power BI's order: the heading top left, then down the left column and down the right. #}
   <section class="panel navy risks-panel">
     {{ heading("Risk Levels", info=true, dataset=location.dataset("risk_levels")) }}
-    {{ risk_levels(figures.risks(catchment_id, ["untreated_sewage", "modification", "sewage_private", "invasive_species", "livestock", "overheating", "runoff", "running_dry"])) }}
+    {{ risk_levels(figures.risks(catchment_id, ["sww_treated_sewage", "sww_overflows", "private_sewage", "invasive_species", "runoff", "livestock", "running_dry", "overheating", "modification"])) }}
   </section>
 
   <section class="panel yellow hypothesis">

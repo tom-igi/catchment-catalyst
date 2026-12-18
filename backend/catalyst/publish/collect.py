@@ -34,7 +34,8 @@ WORDS = {"id": "ID", "ids": "IDs", "ea": "EA", "ha": "(ha)", "km": "(km)", "url"
 # Panels whose "i" text is in the Datasets table under this name instead of a table's: Risk Levels and the
 # Catchment Ranking are worked out from several tables. Each is collected as a Dataset with no rows, so its "i"
 # button works like any other.
-INFO_PANELS = {"risk_levels": "Risk Levels", "catchment_rankings": "Catchment Ranking"}
+INFO_PANELS = {"risk_levels": "Risk Levels", "land_use_risk_levels": "Risk Levels", "main_pressure": "Main Pressure",
+               "catchment_rankings": "Catchment Ranking"}
 
 
 class PublishProblem(Exception):

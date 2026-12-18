@@ -1,6 +1,7 @@
 """The publish step: each location's dashboard, as web pages."""
 
 import json
+import re
 
 import pytest
 import sqlalchemy as sa
@@ -192,14 +193,21 @@ def test_info_buttons_show_the_datasets_table(database, tmp_path):
 
 
 def test_the_risk_levels_info_button_is_a_panels(database, tmp_path):
-    # Risk Levels is made from several tables, so its "i" text is under the panel's name, not a table's.
+    # Risk Levels is made from several tables, so its "i" text is under the panel's name, not a table's. Land Use
+    # Data's lists only its own six tiles, so has its own, as on the Power BI; so does Main pressure.
     with database.begin() as conn:
-        conn.execute(sa.text("INSERT INTO datasets (table_name, info_text) VALUES ('risk_levels', '- Livestock: APHA data.')"))
+        conn.execute(sa.text("INSERT INTO datasets (table_name, info_text) VALUES ('risk_levels', '- Livestock: APHA data.'), "
+                             "('land_use_risk_levels', '- Runoff: ESME.'), ('main_pressure', 'Mix means both.')"))
     folder = publish(database, tmp_path)
-    for page in ["river-status", "land-use", "sewerage"]:
+    for page in ["river-status", "sewerage"]:
         text = (folder / page / WEST_OKEMENT / "index.html").read_text()
         assert 'popovertarget="info-risk_levels"' in text and "<h3>Risk Levels</h3>" in text, page
-        assert "<li>Livestock: APHA data.</li>" in text
+        assert "<li>Livestock: APHA data.</li>" in text and "<li>Runoff: ESME.</li>" not in text
+    text = (folder / "land-use" / WEST_OKEMENT / "index.html").read_text()
+    assert 'popovertarget="info-land_use_risk_levels"' in text and "<h3>Risk Levels</h3>" in text
+    assert "<li>Runoff: ESME.</li>" in text and "<li>Livestock: APHA data.</li>" not in text
+    text = (folder / "river-status" / WEST_OKEMENT / "index.html").read_text()
+    assert 'popovertarget="info-main_pressure"' in text and "<h3>Main Pressure</h3>" in text and "<p>Mix means both.</p>" in text
 
 
 def test_the_catchment_ranking_info_button_is_a_panels(database, tmp_path):
@@ -515,7 +523,7 @@ def test_river_status_shows_the_text_risks_interventions_and_ranking(database, t
     assert "&lt;b&gt;Surveys&lt;/b&gt;" in page  # text is shown as typed, never as HTML
     assert "Intervention hypothesis (confidence: Med-High)" in page
     # 1,500 hours in 2025: above 1,440 (Rating Bands). ESME's 4: Low (Rating Values). No ESME value: no level.
-    assert '<li class="risk-very-high"><span class="risk-name">Untreated Sewage</span><span class="risk-level">Very High</span></li>' in page
+    assert '<li class="risk-very-high"><span class="risk-name">SWW Overflows</span><span class="risk-level">Very High</span></li>' in page
     assert '<li class="risk-low"><span class="risk-name">Running Dry</span><span class="risk-level">Low</span></li>' in page
     assert '<li class="risk-none"><span class="risk-name">Modification</span><span class="risk-level"></span></li>' in page
     assert "Catchment Ranking: 1/1" in page  # of the location's ranked rivers: East Okemont has no classifications
@@ -525,7 +533,44 @@ def test_river_status_shows_the_text_risks_interventions_and_ranking(database, t
     page = (tmp_path / "north-devon" / "river-status" / EAST_OKEMONT / "index.html").read_text()
     assert "Fish are poor" not in page and "Catchment Ranking:</h2>" in page
     # No overflows in the latest year: 0 hours, as on the original.
-    assert '<li class="risk-very-low"><span class="risk-name">Untreated Sewage</span><span class="risk-level">Very Low</span></li>' in page
+    assert '<li class="risk-very-low"><span class="risk-name">SWW Overflows</span><span class="risk-level">Very Low</span></li>' in page
+
+
+def test_river_status_has_the_power_bis_nine_tiles_and_main_pressure(database, tmp_path):
+    insert(database, "ea_facts", facts(
+        *[("Phosphate", 2022, "Phosphate", v) for v in (0.05, 0.057, 0.06)],  # the latest year with phosphate: its median
+        ("Phosphate", 2019, "Phosphate", 0.2),
+    ))
+    insert(database, "phosphate_point_diffuse", [
+        {"catchment_id": WEST_OKEMENT, "source": source, "year": year, "percent": percent}
+        for year, continuous in ((2025, 40.0), (2030, 20.0)) for source, percent in (("Continuous", continuous), ("Diffuse", 100 - continuous))
+    ])
+    insert(database, "waterbody_figures", [
+        {"catchment_id": WEST_OKEMENT, "ecological_class_year": None, "ecological_class": None, "main_pressure": "Special case"},
+        {"catchment_id": EAST_OKEMONT, "ecological_class_year": 2025, "ecological_class": "Good", "main_pressure": None},  # at Good, with none
+    ])
+    numbers = figures.Figures(gather(database))
+    assert numbers.latest_phosphate(WEST_OKEMENT) == pytest.approx(0.057)
+    # SWW Treated Sewage: the Continuous share in 2025 / 100 x the latest phosphate (and 2030's share, for 2030).
+    assert numbers.treated_sewage_phosphate(WEST_OKEMENT) == pytest.approx(0.0228)
+    assert numbers.treated_sewage_phosphate(WEST_OKEMENT, 2030) == pytest.approx(0.0114)
+    assert numbers.treated_sewage_phosphate(EAST_OKEMONT) is None  # no phosphate, no share
+    assert (numbers.main_pressure(WEST_OKEMENT), numbers.main_pressure(EAST_OKEMONT)) == ("Special case", "N/A")
+    assert numbers.main_pressure("GB000000000000") is None  # not at Good: nothing to say
+
+    folder = publish(database, tmp_path)
+    page = (folder / "river-status" / WEST_OKEMENT / "index.html").read_text()
+    # The Power BI's nine, in its order: down the left column, then down the right.
+    assert re.findall(r'<span class="risk-name">([^<]+)</span>', page) == [
+        "SWW Treated Sewage", "SWW Overflows", "Private Sewage", "Invasive Species",
+        "Runoff", "Livestock", "Running Dry", "Overheating", "Modification",
+    ]
+    # 0.0228 mg/l: at or above 0.02 (Rating Bands' SWW Treated Sewage), so High.
+    assert '<li class="risk-high"><span class="risk-name">SWW Treated Sewage</span><span class="risk-level">High</span></li>' in page
+    assert "<h2>Main pressure: Special case</h2>" in page
+    page = (folder / "river-status" / EAST_OKEMONT / "index.html").read_text()
+    assert "<h2>Main pressure: N/A</h2>" in page
+    assert '<li class="risk-none"><span class="risk-name">SWW Treated Sewage</span><span class="risk-level"></span></li>' in page
 
 
 def facts(*rows: tuple) -> list[dict]:
@@ -574,6 +619,57 @@ def test_ea_data_shows_the_values_and_thresholds(database, tmp_path):
     page = (publish(database, tmp_path) / "ea-data" / WEST_OKEMENT / "index.html").read_text()
     assert '<td class="status-poor">0.36</td>' in page
     assert '<td class="status-good">0.40</td>' in page  # a threshold
+
+
+def test_ea_data_works_out_2025s_groups_as_the_power_bi_does(database, tmp_path):
+    # West Okement's 2022 statuses (the EA's): Fish Poor, Invertebrates Good, Physico-chemical High, pH High,
+    # Hydromorphological Not High. 2025 isn't the EA's yet: its invertebrates class is from EA Latest Classes.
+    insert(database, "ea_latest_classes", [{"catchment_id": WEST_OKEMENT, "year": 2025, "invertebrates_class": "Poor"}])
+    phosphate_boundaries = [("Phosphate", 2025, f"{name} Boundary - mg/l", value) for name, value in (
+        ("High/Good", 0.03), ("Good/Moderate", 0.048), ("Moderate/Poor", 0.1), ("Poor/Bad", 0.5))]
+    insert(database, "ea_facts", facts(
+        ("Fish", 2022, "EQR", 0.5),  # Good: its latest value
+        ("Fish", 2016, "EQR", 0.1),
+        ("Macrophytes Sub Element", 2019, "Mean EQR", 0.9, "MEAN_EQR_SITE"),  # High
+        ("Phytobenthos Sub Element", 2025, "Mean EQR", 0.55, "MEAN_EQR_SITE"),  # Moderate: the worse of the two
+        ("Phosphate", 2025, "Phosphate", 0.7), *phosphate_boundaries,  # Bad, but physico-chemical is no lower than Moderate
+    ))
+    insert(database, "ea_classifications", [  # a status the EA has for 2025 is kept
+        {"catchment_id": WEST_OKEMENT, "item": "Ammonia (Phys-Chem)", "year": 2025, "cycle": 4, "status": "Good"}])
+    numbers = figures.Figures(gather(database))
+    scoring = numbers.scoring(WEST_OKEMENT)
+    assert scoring.years == [2025, 2022, 2019, 2016]
+    in_2025 = {row.item: row.by_year[2025].text for row in scoring.rows if 2025 in row.by_year}
+    assert in_2025 == {
+        "Invertebrates": "Poor",  # the EA's file
+        "Macrophytes and Phytobenthos Combined": "Moderate",
+        "Biological quality elements": "Poor",  # the worst of Good, Poor and Moderate
+        "Phytobenthos Sub Element (EQR)": "0.55",
+        "Physico-chemical quality elements": "Moderate",
+        "Ammonia (Phys-Chem)": "Good",  # the EA's (no facts, so the item's own row)
+        "Phosphate (mg/l)": "0.70",
+        "pH": "High",  # no pH values in 2025: 2022's
+        "Hydromorphological Supporting Elements": "Not High",  # 2022's
+    }
+    rows = {row.item: row for row in scoring.rows}
+    assert rows["Biological quality elements"].latest == figures.Cell("Poor", "Poor")
+    assert rows["Biological quality elements"].by_year[2022].text == "Poor"  # the EA's own, as before
+
+    # Without a 2025 invertebrates class, biology counts the latest the EA has (2022's Good).
+    with database.begin() as conn:
+        conn.execute(sa.text("UPDATE ea_latest_classes SET invertebrates_class = NULL"))
+    rows = {row.item: row for row in figures.Figures(gather(database)).scoring(WEST_OKEMENT).rows}
+    assert 2025 not in rows["Invertebrates"].by_year
+    assert rows["Biological quality elements"].by_year[2025].text == "Moderate"
+
+
+def test_ea_data_shows_its_message_under_the_table(database, tmp_path):
+    insert(database, "river_status_text", [{"catchment_id": WEST_OKEMENT, "ea_data_message": "This is a **heavily** modified river"}])
+    folder = publish(database, tmp_path)
+    page = (folder / "ea-data" / WEST_OKEMENT / "index.html").read_text()
+    assert '<div class="scoring-message"><p>This is a <strong>heavily</strong> modified river</p></div>' in page
+    assert page.index("</table>") < page.index("scoring-message")
+    assert "scoring-message" not in (folder / "ea-data" / EAST_OKEMONT / "index.html").read_text()
 
 
 @pytest.mark.parametrize("rule, value, status", [
@@ -703,7 +799,7 @@ def test_sewerage_shows_the_properties_plans_and_location_text(database, tmp_pat
     assert "<dt>Properties on Private Sewerage:</dt><dd>500</dd>" in page
     assert "<dd>54,478</dd>" in page  # with a thousands separator, as on the original
     assert "<dt>Private sewerage per ha of catchment:</dt><dd>0.16</dd>" in page  # of its 3,174.75 ha, from its outline
-    assert '<li class="risk-medium"><span class="risk-name">Sewage (Private)</span><span class="risk-level">Medium</span></li>' in page
+    assert '<li class="risk-medium"><span class="risk-name">Private Sewage</span><span class="risk-level">Medium</span></li>' in page
     assert "<td>HIGH BICKINGTON STW</td>" in page
     assert "<td>OKEHAMPTON STW (SWW0562)</td>" in page and "<td>OKEHAMPTON STW (SWW0563)</td>" in page  # a site with two
     assert "<p>When it rains.</p>" in page

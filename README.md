@@ -100,14 +100,15 @@ Each table is filled in one way, set by `filled_by` in `schema.yaml`:
 | `filled_by` | How | Tables so far |
 |---|---|---|
 | `api` | An importer downloads the data from an outside service (`backend/catalyst/importers/api/`) | Catchments, EA Classifications, EA Reasons for Not Achieving Good, Storm Overflows, River Obstacles, Postcodes |
-| `input` | Someone uploads a source file as it came, in the admin page; its data goes into its tables as it came (`backend/catalyst/importers/inputs/`) | Livestock (from APHA's livestock data); Waterbody Figures (from the Waterbody Lookup); ESME Indicators (from ESME); Habitat & Land Use (from Natural England's habitats); Phosphate Sources, Phosphate Continuous and Diffuse (from SAGIS); Sewerage Improvements (from Water UK's storm overflow plans); EA Facts (from the EA's classification facts) |
+| `input` | Someone uploads a source file as it came, in the admin page; its data goes into its tables as it came (`backend/catalyst/importers/inputs/`) | Livestock (from APHA's livestock data); Waterbody Figures (from the Waterbody Lookup); ESME Indicators (from ESME); Habitat & Land Use (from Natural England's habitats); Phosphate Sources, Phosphate Continuous and Diffuse (from SAGIS); Sewerage Improvements (from Water UK's storm overflow plans); EA Facts (from the EA's classification facts); EA Latest Classes (from the EA's latest classification for all of England) |
 | `excel` | Someone uploads an Excel file in the table's layout, in the admin page (`backend/catalyst/importers/excel/`) | Datasets, the rules (Rating Bands, Rating Values, Livestock Factors, EA Measures, Ranking Points), River Status Text, Location Text and Intervention Management's three tables |
 
 ### Where the figures are worked out
 
 **Only when the dashboards are published** (`backend/catalyst/publish/figures.py`, since 11 December
 2026). The database holds the data as it came, or as typed in, and the publish step works out everything the dashboards show from it: the
-ranking, every rating and Risk Levels tile, the EA Data page's values, thresholds and statuses,
+ranking, every rating and Risk Levels tile, the EA Data page's values, thresholds and statuses (and in
+2025, a year the EA's Catchment Data Explorer doesn't have yet, its groups' statuses, as the original did),
 each habitat's share, private sewerage per hectare, the Catchment Dashboard's totals and the
 Intervention Summary's counts and costs.
 
@@ -116,7 +117,7 @@ block of the admin page; `backend/catalyst/rules.py` reads them):
 
 | Rules table | What it holds | For example |
 |---|---|---|
-| Rating Bands | Each banded rating's levels, highest first, each `above` or `at or above` a value, and the level `otherwise` | Untreated Sewage, All: Very High above 1,440 hours |
+| Rating Bands | Each banded rating's levels, highest first, each `above` or `at or above` a value, and the level `otherwise` | SWW Overflows, All: Very High above 1,440 hours |
 | Rating Values | Each ESME tile's level for each of ESME's values | ESME, Overheating: No shade is High |
 | Livestock Factors | Each kind of livestock's nitrogen and phosphate, per animal per km² | Beef cattle: 70 kg and 13 kg |
 | EA Measures | Each measured value on the EA Data page: which of the EA's facts, average or median, rounding, its thresholds (or the EA's boundaries they're read from), and its part in the ranking | Phosphate (mg/l): the median of the Phosphate facts, lower is better |

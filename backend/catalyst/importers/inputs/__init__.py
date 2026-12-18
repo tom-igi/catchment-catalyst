@@ -33,6 +33,7 @@ from catalyst.db import Schema
 from .apha_livestock import APHA_LIVESTOCK
 from .common import Input, Result, SourceRow, Step, figure, read_sheet, read_sheets
 from .ea_classification_facts import EA_CLASSIFICATION_FACTS
+from .ea_latest_classification import EA_LATEST_CLASSIFICATION
 from .esme import ESME
 from .habitat import HABITAT_FILE
 from .sagis_phosphate import SAGIS_PHOSPHATE
@@ -42,6 +43,7 @@ from .waterbody_lookup import WATERBODY_LOOKUP
 INPUTS: dict[str, Input] = {
     i.name: i for i in (
         WATERBODY_LOOKUP, APHA_LIVESTOCK, ESME, HABITAT_FILE, SAGIS_PHOSPHATE, WATER_COMPANY_PLANS, EA_CLASSIFICATION_FACTS,
+        EA_LATEST_CLASSIFICATION,
     )
 }
 

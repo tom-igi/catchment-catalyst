@@ -16,7 +16,11 @@
      is about (diagram.yaml's sections): a location, a catchment (in subgroups by subject), or
      everything (common to all, then the rules). Each block starts with the table its other rows
      are about (Locations, Catchments), in black, and each subgroup is a white panel with its name.
-     Words are kept to a minimum. Above the diagram, the Publish box puts what's been approved on
+     On the widest screens, two more columns on the right (worked.py; Tom, 18 December 2026): how
+     a dashboard panel is worked out from the tables (a box with its formulas, beside the first
+     table it uses, with a line from each; it opens the calculation with real numbers), and a
+     screenshot of the panel on its dashboard page, which can be hidden. Narrower, they go under
+     their row. Words are kept to a minimum. Above the diagram, the Publish box puts what's been approved on
      the public dashboards.
 
      The look (Tom chose it from three, 11 December 2026): plain and functional, as on a national
@@ -63,6 +67,7 @@
   .f-excel { --f: var(--excel); --f-soft: var(--excel-soft); }
   .f-input { --f: var(--input); --f-soft: var(--input-soft); }
   .f-command, .f-admin { --f: var(--quiet); --f-soft: var(--quiet-soft); }
+  .f-worked { --f: var(--text); --f-soft: var(--block); }  /* worked out when publishing */
 
   * { box-sizing: border-box; }
   html { -webkit-text-size-adjust: 100%; }
@@ -195,6 +200,41 @@
   .node.is-main .node-title { font-size: 1.4rem; }
   .node.is-main .node-meta { color: #d8dadb; }
 
+  /* How a dashboard panel is worked out (a box with its formulas, which opens the calculation), and
+     its screenshot, which can be hidden: in the row of the first table it's worked out from. Each
+     .view is one panel; a row can have several. Narrow screens: under the row's tables. */
+  .views { display: grid; gap: 8px; margin: 10px 0 0 24px; }
+  .view { display: grid; gap: 8px; }
+  .xf {
+    position: relative; z-index: 1; display: block; width: 100%; padding: 9px 14px 11px; text-align: left; cursor: pointer;
+    background: var(--card); border: 1px solid var(--border); border-left: 5px solid var(--text); border-radius: 0;
+    transition: opacity .15s, border-color .15s, box-shadow .15s;
+  }
+  .xf:hover { border-color: var(--text); }
+  .xf.is-selected { border-color: var(--text); box-shadow: 0 0 0 2px var(--text); }
+  .xf-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 10px; }
+  .xf-page { font-size: .85rem; color: var(--muted); }
+  .xf-name { display: block; font-weight: 700; line-height: 1.3; }
+  .xf-formulas { display: block; margin-top: 7px; padding-top: 6px; border-top: 1px solid var(--border); }
+  .xf-formula { display: block; font-size: .88rem; line-height: 1.4; }
+  .xf-formula + .xf-formula { margin-top: 3px; }
+  .xf:hover .src-action { color: var(--link-hover); text-decoration-thickness: 2px; }
+  .shot { position: relative; z-index: 1; background: var(--card); border: 1px solid var(--border); transition: opacity .15s, box-shadow .15s; }
+  .shot.is-selected { box-shadow: 0 0 0 2px var(--text); }
+  .shot summary {
+    display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 10px;
+    padding: 8px 12px; cursor: pointer; list-style: none; line-height: 1.3;
+  }
+  .shot summary::-webkit-details-marker { display: none; }
+  .shot-title { font-weight: 700; }
+  .shot-title span { font-weight: 400; }
+  .shot-toggle { flex: none; margin-left: auto; color: var(--link); font-size: .9rem; text-decoration: underline; text-underline-offset: 2px; }
+  .shot summary:hover .shot-toggle { color: var(--link-hover); text-decoration-thickness: 2px; }
+  .shot details:not([open]) .shot-hide, .shot details[open] .shot-show { display: none; }
+  .shot-img { display: block; border-top: 1px solid var(--border); background: var(--block); }
+  .shot-img img { display: block; width: 100%; height: auto; }
+  .shot-caption, .shot-none { margin: 0; padding: 6px 12px 8px; font-size: .85rem; color: var(--muted); }
+
   /* Tracing: fade what isn't connected to the thing under the pointer */
   .flow.tracing [data-node]:not(.on) { opacity: .28; }
 
@@ -211,6 +251,9 @@
     main { padding: 18px 16px 104px; }
     h1 { font-size: 1.9rem; margin-bottom: 18px; }
     .wide-only { display: none !important; }
+  }
+  @media (max-width: 1279.98px) {
+    .widest-only { display: none !important; }
   }
 
   /* ------- Wide: where the data comes from, and the tables, with lines between them ------- */
@@ -258,6 +301,31 @@
   @media (min-width: 1200px) {
     main { padding: 28px 32px 104px; }
     .flow { row-gap: 20px; }
+  }
+  /* Not quite wide enough for the two columns on the right: each row's panels go in a row of their
+     own, under it, how it's worked out beside its screenshot. */
+  @media (min-width: 960px) and (max-width: 1279.98px) {
+    .views { grid-column: 1 / 4; grid-row: var(--view-row); align-self: start; margin: 0; }
+    .view { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 0 24px; align-items: center; }
+  }
+  /* Widest: how each panel is worked out, then its screenshot, in two more columns on the right, in
+     the row of the first table it's worked out from. The blocks' grey reaches under them too. */
+  @media (min-width: 1280px) {
+    .flow {
+      grid-template-columns: minmax(200px, 1fr) minmax(36px, .14fr) minmax(220px, 1.05fr) minmax(56px, .3fr)
+        minmax(250px, 1.1fr) minmax(28px, .1fr) minmax(300px, 1.5fr);
+      max-width: none;
+    }
+    .col-head[data-col="3"] { grid-column: 5; }
+    .col-head[data-col="4"] { grid-column: 7; }
+    .block-head, .block-bg, .sub-head, .sub-bg { grid-column: 1 / -1; }
+    .views {
+      grid-column: 5 / 8; grid-row: var(--row); align-self: center; margin: 0;
+      grid-template-columns: subgrid; gap: 12px 0;
+    }
+    .view { display: contents; }
+    .xf { grid-column: 1; grid-row: var(--i); align-self: center; }
+    .shot { grid-column: 3; grid-row: var(--i); align-self: center; }
   }
 
   /* ------- Details panel ------- */
@@ -322,6 +390,8 @@
   table.mini td { white-space: nowrap; }
   table.mini td.long { white-space: normal; min-width: 200px; max-width: 300px; }
   table.mini td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .goes .worked-shot { display: block; max-width: 560px; margin-top: 10px; border: 1px solid var(--border); }
+  .goes .worked-shot img { display: block; width: 100%; height: auto; }
   table.mini tr.ex td { background: var(--block); }
   table.mini .blank { color: var(--muted); }
   table.map { width: 100%; border-collapse: collapse; font-size: .92rem; }
@@ -548,9 +618,10 @@ const QUIET = { command: true, admin: true };  // housekeeping: no data comes in
 // "#catchments" opens a table's details, and "#from-catchments" where its data comes from and what
 // goes where (for an Excel table, "#upload-ea_scores", with its upload; for a source file,
 // "#upload-apha_livestock"). "#transform-catchments", from before, opens where its data comes from
-// too. Names can't have a "-".
-const FROM_HASH = "from-", UPLOAD_HASH = "upload-", TRANSFORM_HASH = "transform-";
-const HASH_VIEWS = [[FROM_HASH, "source"], [UPLOAD_HASH, "source"], [TRANSFORM_HASH, "source"]];
+// too. Table names can't have a "-". "#worked-land-use-habitat" opens how a dashboard panel is worked
+// out (worked.py).
+const FROM_HASH = "from-", UPLOAD_HASH = "upload-", TRANSFORM_HASH = "transform-", WORKED_HASH = "worked-";
+const HASH_VIEWS = [[FROM_HASH, "source"], [UPLOAD_HASH, "source"], [TRANSFORM_HASH, "source"], [WORKED_HASH, "worked"]];
 const canUpload = t => fillOf(t) === "excel" && !!t.update;
 const fillOf = t => (FILLS[t.fill] ? t.fill : "command");
 
@@ -595,6 +666,12 @@ function joinWords(words) {
 }
 function titleOf(t) { return t.title || t.name; }
 function isLocal(url) { return typeof url === "string" && /^\/(?!\/)/.test(url); }  // a link within this site
+function dateWords(iso) {  // e.g. 2026-12-18 -> 18 December 2026
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || "");
+  if (!m) return iso || "";
+  const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  return Number(m[3]) + " " + months[Number(m[2]) - 1] + " " + m[1];
+}
 function isWebPage(url) { return typeof url === "string" && /^https:\/\/[^\s"<>]+$/.test(url); }  // a source's own site
 function link(cls, url, text) {
   const a = el("a", cls, text);
@@ -636,11 +713,22 @@ function makePlan(model) {
       g = { key, id: "src:g" + n, order: n, fill, quiet: !!QUIET[fill], section: t.section, subgroup: t.subgroup || null,
             source: fill === "api" ? (t.source || null) : null,
             input: fill === "input" ? (inputs.get(t.input) || null) : null,
-            members: [] };
+            members: [], views: [] };
       groups.push(g);
     }
     g.members.push(t);  // every table it fills, in the column next to it
     sources.set(t.name, g);
+  }
+
+  // How each dashboard panel is worked out, and its screenshot (worked.py): in the row of the first table
+  // it's worked out from.
+  const views = new Map();
+  for (const v of (model && model.views) || []) {
+    if (!v || typeof v.id !== "string" || !Array.isArray(v.tables)) continue;
+    const first = v.tables.find(n => byName.has(n));
+    if (!first) continue;
+    sources.get(first).views.push(v);
+    views.set(v.id, v);
   }
 
   // The rows are grouped in blocks, diagram.yaml's sections, in their order: a row is in the block of the
@@ -665,7 +753,10 @@ function makePlan(model) {
     b.row = row++;
     for (const s of b.subs) {
       if (s.title) s.row = row++;
-      for (const g of s.groups) g.row = row++;
+      for (const g of s.groups) {
+        g.row = row++;
+        if (g.views.length) g.viewRow = row++;  // where its panels go when the screen's too narrow to have them beside it
+      }
       s.end = row;
     }
     b.end = row;
@@ -676,12 +767,20 @@ function makePlan(model) {
   // Catchments, by its Catchment ID) is said by the blocks, and in each table's details.
   const wires = [];
   for (const g of groups) for (const t of g.members) wires.push({ id: "w" + wires.length, a: g.id, b: "tbl:" + t.name, fill: g.fill });
+  // And from each table a panel's worked out from to how it's worked out, then on to its screenshot.
+  for (const v of views.values()) {
+    for (const n of new Set(v.tables)) {
+      if (byName.has(n)) wires.push({ id: "w" + wires.length, a: "tbl:" + n, b: "xf:" + v.id, fill: fillOf(byName.get(n)) });
+    }
+    wires.push({ id: "w" + wires.length, a: "xf:" + v.id, b: "shot:" + v.id, fill: "worked" });
+  }
 
-  return { tables, byName, links, groups, blocks, wires, sources, inputs };
+  return { tables, byName, links, groups, blocks, wires, sources, inputs, views };
 }
 
-// Which nodes and lines light up for a key ("tbl:name" or "src:g0"): a table, its source and the
-// source's line to it; a source, its tables and its lines to them.
+// Which nodes and lines light up for a key ("tbl:name", "src:g0", "xf:id" or "shot:id"): a table, its
+// source and the panels worked out from it, with the lines to them; a source, its tables and its lines
+// to them; how a panel is worked out, its tables and its screenshot.
 function relations(plan, key) {
   const nodes = new Set([key]);
   const wires = new Set();
@@ -701,11 +800,12 @@ function sCurve(x1, y1, x2, y2) {
   return "M" + num(x1) + " " + num(y1) + "C" + num(x1 + c) + " " + num(y1) + " " + num(x2 - c) + " " + num(y2) + " " + num(x2) + " " + num(y2);
 }
 
-// Each line from the right of a source to the left of a table it fills.
+// Each line from the right of a source to the left of a table it fills (or of a table to how a panel's
+// worked out, and on to its screenshot). None where it isn't to the right (a panel under its row).
 function geometry(plan, rectOf) {
   return plan.wires.map(w => {
     const A = rectOf(w.a), B = rectOf(w.b);
-    if (!A || !B) return { id: w.id, d: "", dots: [] };
+    if (!A || !B || B.l < A.r + 8) return { id: w.id, d: "", dots: [] };
     return { id: w.id, d: sCurve(A.r, midY(A), B.l, midY(B)), dots: [[B.l, midY(B)]] };
   });
 }
@@ -737,8 +837,9 @@ function start() {
   flow.appendChild(svg);
 
   const heads = [["1", "Where the data comes from"], ["2", "Data tables"]];
+  if (plan.views.size) heads.push(["3", "How it's worked out"], ["4", "On the dashboard"]);
   for (const [n, text] of heads) {
-    const h = el("div", "col-head wide-only", text);
+    const h = el("div", "col-head " + (n > "2" ? "widest-only" : "wide-only"), text);
     h.dataset.col = n;
     h.setAttribute("aria-hidden", "true");
     flow.appendChild(h);
@@ -821,7 +922,75 @@ function start() {
       ul.appendChild(li);
     }
     wrap.appendChild(ul);
+    if (g.views.length) {
+      const views = el("div", "views");
+      views.style.setProperty("--row", String(g.row));
+      views.style.setProperty("--view-row", String(g.viewRow));
+      g.views.forEach((v, i) => views.appendChild(viewEl(v, i)));
+      wrap.appendChild(views);
+    }
     return wrap;
+  }
+
+  // A dashboard panel: how it's worked out (its formulas; it opens the calculation with real numbers),
+  // and its screenshot, which can be hidden.
+  function viewEl(v, i) {
+    const wrap = el("div", "view");
+    wrap.style.setProperty("--i", String(i + 1));
+    const b = el("button", "xf f-worked");
+    b.type = "button";
+    b.dataset.node = "xf:" + v.id;
+    const head = el("span", "xf-head");
+    head.append(el("span", "xf-page", v.page), el("span", "src-action", "See it worked out"));
+    const formulas = el("span", "xf-formulas");
+    for (const f of v.formulas || []) formulas.appendChild(el("span", "xf-formula", f));
+    b.append(el("span", "visually-hidden", "How it's worked out: "), head, el("span", "xf-name", v.panel), formulas);
+    b.setAttribute("aria-haspopup", "dialog");
+    b.addEventListener("click", () => openPanel(v.id, "worked", b));
+    hoverable(b, "xf:" + v.id);
+    nodeEls.set("xf:" + v.id, b);
+    anchors.set("xf:" + v.id, b);
+    wrap.append(b, shotEl(v));
+    return wrap;
+  }
+
+  function shotEl(v) {
+    const box = el("div", "shot");
+    box.dataset.node = "shot:" + v.id;
+    const details = el("details");
+    details.open = true;
+    const summary = el("summary");
+    const title = el("span", "shot-title", v.page);
+    title.appendChild(el("span", null, ": " + v.panel));
+    const toggle = el("span", "shot-toggle");
+    toggle.append(el("span", "shot-show", "Show screenshot"), el("span", "shot-hide", "Hide"));
+    summary.append(title, toggle);
+    details.appendChild(summary);
+    const s = v.screenshot;
+    if (s && isLocal(s.url)) {
+      const a = link("shot-img", s.url, null);
+      a.target = "_blank";
+      a.rel = "noopener";
+      a.appendChild(screenshotImg(v, s));
+      details.append(a, el("p", "shot-caption", [s.waterbody, s.taken && "taken " + dateWords(s.taken)].filter(Boolean).join(", ") +
+        ". Click it to see it full size."));
+    } else details.appendChild(el("p", "shot-none", "No screenshot yet: they're taken with screenshots/take.mjs."));
+    details.addEventListener("toggle", queueDraw);
+    box.appendChild(details);
+    hoverable(box, "shot:" + v.id);
+    nodeEls.set("shot:" + v.id, box);
+    anchors.set("shot:" + v.id, box);
+    return box;
+  }
+
+  function screenshotImg(v, s) {
+    const img = el("img");
+    img.src = s.url;
+    img.alt = "The " + v.page + " page" + (s.waterbody ? " for " + s.waterbody : "") + ", with " + v.panel + " picked out";
+    if (s.width && s.height) { img.width = s.width; img.height = s.height; }  // so the page doesn't jump as it loads
+    img.loading = "lazy";
+    img.addEventListener("load", queueDraw);
+    return img;
   }
 
   function groupWords(g) {
@@ -868,9 +1037,10 @@ function start() {
     elm.addEventListener("blur", () => { if (focusKey === key) { focusKey = null; trace(); } });
   }
 
-  // The diagram's key for the open panel: the table or its source.
+  // The diagram's key for the open panel: the table or its source (or how a dashboard panel is worked out).
   function currentKey() {
     if (!current) return null;
+    if (current.view === "worked") return "xf:" + current.name;
     const g = current.view === "source" ? plan.sources.get(current.name) : null;
     return g ? g.id : "tbl:" + current.name;
   }
@@ -925,6 +1095,10 @@ function start() {
   /* Details panel: a table's details ("table"), or where its data comes from ("source"; for an Excel
      table or a source file, its upload), with what goes where on the way in */
   function openPanel(name, view, from, instant) {
+    if (view === "worked") {
+      if (plan.views.has(name)) openWorked(plan.views.get(name), from, instant);
+      return;
+    }
     if (!plan.byName.has(name) && plan.inputs.has(name)) {  // a source file: its first table's source
       name = (plan.groups.find(x => x.input && x.input.name === name) || { members: [{}] }).members[0].name;
     }
@@ -943,6 +1117,19 @@ function start() {
       else renderSource(g);
       if (mapped) panelBody.append(...goesWhere(g, t));
     }
+    const prefix = view === "source" ? (canUpload(t) || g.input ? UPLOAD_HASH : FROM_HASH) : "";
+    reveal("#" + prefix + encodeURIComponent(view === "source" && g.input ? g.input.name : name), instant);
+  }
+
+  function openWorked(v, from, instant) {
+    if (!current) opener = from || document.activeElement;
+    current = { name: v.id, view: "worked" };
+    panel.classList.add("wide");  // room for the calculation's tables
+    renderWorked(v);
+    reveal("#" + WORKED_HASH + encodeURIComponent(v.id), instant);
+  }
+
+  function reveal(hash, instant) {
     if (instant) {
       panel.classList.add("instant");
       requestAnimationFrame(() => requestAnimationFrame(() => panel.classList.remove("instant")));
@@ -950,8 +1137,6 @@ function start() {
     panel.classList.add("open");
     document.body.classList.toggle("panel-open-narrow", !wideQuery.matches);
     panel.scrollTop = 0;
-    const prefix = view === "source" ? (canUpload(t) || g.input ? UPLOAD_HASH : FROM_HASH) : "";
-    const hash = "#" + prefix + encodeURIComponent(view === "source" && g.input ? g.input.name : name);
     if (location.hash !== hash) history.replaceState(null, "", hash);
     trace();
     panelTitle.focus({ preventScroll: true });
@@ -978,9 +1163,13 @@ function start() {
   });
   window.addEventListener("hashchange", () => {
     const want = fromHash();
-    if (want && (plan.byName.has(want.name) || plan.inputs.has(want.name))) openPanel(want.name, want.view);
+    if (known(want)) openPanel(want.name, want.view);
     else if (!want) closePanel();
   });
+  function known(want) {  // something the page has: a table, a source file, or a dashboard panel
+    if (!want) return false;
+    return want.view === "worked" ? plan.views.has(want.name) : plan.byName.has(want.name) || plan.inputs.has(want.name);
+  }
   function fromHash() {
     let raw = location.hash.replace(/^#/, "");
     try { raw = decodeURIComponent(raw); } catch (e) { /* use it as it is */ }
@@ -1199,7 +1388,8 @@ function start() {
     return String(v);
   }
   const LONGEST_CELL = 80, LONG_CELL = 32;  // text longer than this is cut short; than this, wraps
-  function miniTable(heads, part, t) {
+  const NUMBER_TEXT = /^-?[\d,]+(\.\d+)?%?$/;  // e.g. 3,369.45 or 54.9%: a number written as the dashboard shows it
+  function miniTable(heads, part, t, numbersAsText) {
     const wrap = el("div", "mini-wrap");
     wrap.setAttribute("tabindex", "0");  // it scrolls sideways when it's wide
     wrap.setAttribute("role", "region");
@@ -1215,7 +1405,8 @@ function start() {
       const r = el("tr", marked.has(i) ? "ex" : null);
       row.forEach(v => {
         const shown = exampleValue(v);
-        const td = el("td", typeof v === "number" ? "num" : shown && shown.length > LONG_CELL ? "long" : null);
+        const isNumber = typeof v === "number" || (numbersAsText && NUMBER_TEXT.test(shown || ""));
+        const td = el("td", isNumber ? "num" : shown && shown.length > LONG_CELL ? "long" : null);
         if (shown == null) td.appendChild(el("span", "blank", "–"));
         else if (shown.length > LONGEST_CELL) {
           td.textContent = shown.slice(0, LONGEST_CELL - 1) + "…";
@@ -1229,6 +1420,86 @@ function start() {
     wrap.appendChild(table);
     return wrap;
   }
+  // How a dashboard panel is worked out, with the real numbers of the waterbody in its screenshot: what it's
+  // worked out from, the calculation step by step, and what the page shows. Fetched, as it's worked out now
+  // from the tables by the publish step's own code (worked.py).
+  const fetchedWorked = new Map();  // panel id -> a promise of its calculation
+  function workedFor(v) {
+    if (!fetchedWorked.has(v.id)) {
+      const got = fetch(v.worked_url, { credentials: "same-origin" })
+        .then(r => (r.ok ? r.json() : Promise.reject(new Error("the page said " + r.status))));
+      got.catch(() => fetchedWorked.delete(v.id));  // try again next time
+      fetchedWorked.set(v.id, got);
+    }
+    return fetchedWorked.get(v.id);
+  }
+
+  function renderWorked(v) {
+    panelBadge.replaceChildren(el("span", "p-badge f-worked", "Worked out when publishing"));
+    panelBody.className = "f-worked";
+    panelTitle.textContent = v.panel;
+    const out = [el("p", "tech", "On the " + v.page + " page")];
+    out.push(el("p", "desc", "Worked out each time the dashboards are published. Here with the numbers of the waterbody in the " +
+      "screenshot, from the tables as they are now, by the same code."));
+    const from = v.tables.filter(n => plan.byName.has(n));
+    if (from.length) {
+      const row = el("div", "link-row");
+      const jumps = el("div", "jumps");
+      for (const n of from) jumps.appendChild(jumpButton(plan.byName.get(n)));
+      row.append(el("span", "via", "From"), jumps);
+      out.push(row);
+    }
+    const body = el("div");
+    body.appendChild(el("p", "muted", "Working it out…"));
+    out.push(body);
+    panelBody.replaceChildren(...out);
+    const showing = () => current && current.view === "worked" && current.name === v.id;
+    workedFor(v).then(w => { if (showing()) body.replaceChildren(...workedParts(v, w)); })
+      .catch(e => {
+        if (!showing()) return;
+        body.replaceChildren(el("p", "alert problems", "It couldn't be worked out (" + e.message + "). Close this and open it again to try again."));
+      });
+  }
+
+  function workedParts(v, w) {
+    const name = (w.waterbody && w.waterbody.name) || "the waterbody";
+    const inputs = el("section", "goes");
+    inputs.appendChild(el("h3", null, "What it's worked out from"));
+    for (const i of w.inputs || []) {
+      inputs.appendChild(el("h4", null, i.title));
+      const which = i.which ? i.which.charAt(0).toUpperCase() + i.which.slice(1) : "Its rows";
+      inputs.append(el("p", null, which + ": " + someOf({ rows: i.rows || [], total: i.total }) + "."), miniTable(i.columns || [], i, null));
+    }
+    const calc = el("section", "goes");
+    calc.appendChild(el("h3", null, "The calculation"));
+    const steps = el("ol", "steps");
+    for (const step of w.steps || []) {
+      const li = el("li");
+      li.append(el("span", "step-name", step.name), el("p", null, step.text));
+      steps.appendChild(li);
+    }
+    calc.appendChild(steps);
+    if (w.working) {
+      calc.append(el("h4", null, "Step by step"), el("p", null, "Each row of the panel, worked out for " + name + ":"),
+        miniTable(w.working.columns || [], w.working, null, true));
+    }
+    const shown = el("section", "goes");
+    shown.appendChild(el("h3", null, "On the dashboard"));
+    if (w.dashboard) {
+      shown.append(el("p", null, "What the " + v.page + " page shows for " + name + ":"),
+        miniTable(w.dashboard.columns || [], w.dashboard, null, true));
+    }
+    const s = v.screenshot;
+    if (s && isLocal(s.url)) {
+      const a = link("worked-shot", s.url, null);
+      a.target = "_blank";
+      a.rel = "noopener";
+      a.appendChild(screenshotImg(v, s));
+      shown.append(el("p", null, "The screenshot" + (s.taken ? ", taken " + dateWords(s.taken) : "") + ". Click it to see it full size:"), a);
+    }
+    return [inputs, calc, shown];
+  }
+
   function fromBox(t, f) {
     const box = el("section", "from f-" + f);
     box.setAttribute("aria-label", "Where the data comes from");
@@ -1521,7 +1792,7 @@ function start() {
   trace();
   if (problems) history.replaceState(null, "", "/admin");  // the page was the answer to an upload
   const first = problems ? { name: problems.uploaded_to, view: "source" } : fromHash();
-  if (first && (plan.byName.has(first.name) || plan.inputs.has(first.name))) openPanel(first.name, first.view, null, true);
+  if (known(first)) openPanel(first.name, first.view, null, true);
   const message = $("message");
   if (message && current) panelBody.prepend(message);  // where it'll be seen
 }

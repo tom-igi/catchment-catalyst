@@ -203,10 +203,14 @@ STARTING_ROWS: dict[str, list[dict[str, Any]]] = {
           for row in _bands("Livestock density", kind, "above", (("High", high), ("Medium", medium)), "Low")),
         *_bands("Livestock", ALL, "above",
                 (("Very High", 40000), ("High", 20000), ("Medium", 10000), ("Low", 5000)), "Very Low"),
-        # The original counted seconds: 5,184,000 s is 1,440 hours, and so on.
-        *_bands("Untreated Sewage", ALL, "above",
+        # Phosphate (mg/l) from treated sewage: the Power BI's "Treated SWW sewerage rating 2025" (December 2026).
+        *_bands("SWW Treated Sewage", ALL, "at or above",
+                (("Very High", 0.03), ("High", 0.02), ("Medium", 0.01), ("Low", 0.005)), "Very Low"),
+        # The original counted seconds: 5,184,000 s is 1,440 hours, and so on. (This tile was Untreated Sewage, and
+        # the next Sewage (Private), until the Power BI renamed them in December 2026.)
+        *_bands("SWW Overflows", ALL, "above",
                 (("Very High", 1440), ("High", 720), ("Medium", 240), ("Low", 120)), "Very Low"),
-        *_bands("Sewage (Private)", ALL, "at or above",
+        *_bands("Private Sewage", ALL, "at or above",
                 (("Very High", 1.0), ("High", 0.3), ("Medium", 0.15), ("Low", 0.1)), "Very Low"),
         *(row for habitat, high, medium in _HABITATS
           for row in _bands("Habitat coverage", habitat, "at or above", (("High", high), ("Medium", medium)), "Low")),

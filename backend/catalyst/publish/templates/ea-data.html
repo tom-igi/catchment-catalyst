@@ -47,5 +47,9 @@
       </tbody>
     </table>
   </div>
+  {% set message = figures.river_text(catchment.id).get("ea_data_message") if catchment else none %}
+  {% if message %}
+  <div class="scoring-message">{{ message | formatted }}</div>
+  {% endif %}
 </section>
 {% endblock %}

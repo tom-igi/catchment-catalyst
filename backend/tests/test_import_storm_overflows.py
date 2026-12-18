@@ -161,4 +161,4 @@ def test_saving_works_out_latitude_and_longitude(engine):
             storm_overflows.save(conn, SCHEMA, rows)
         saved = conn.execute(sa.text("SELECT latitude, longitude FROM storm_overflows")).all()
     assert [(round(lat, 3), round(lon, 3)) for lat, lon in saved] == [(50.964, -4.007)]  # High Bickington
-    # (The Untreated Sewage risk is worked out when publishing: test_publish.py.)
+    # (The SWW Overflows risk is worked out when publishing: test_publish.py.)

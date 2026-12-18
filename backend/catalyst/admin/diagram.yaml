@@ -35,7 +35,7 @@ sections:
     tables: [catchments]
     subgroups:
       - title: Waterbodies and their classification
-        tables: [ea_classifications, ea_rnags, ea_facts, waterbody_figures, postcodes]
+        tables: [ea_classifications, ea_rnags, ea_facts, ea_latest_classes, waterbody_figures, postcodes]
       - title: Land and farming
         tables: [habitat_land_use, esme_indicators, livestock, river_obstacles]
       - title: Sewage and phosphate
@@ -358,11 +358,12 @@ dashboard:
   River Status:
     Why is the river failing?: river_status_text
     What is happening now?: river_status_text
-    Risk Levels: [storm_overflows, waterbody_figures, livestock, esme_indicators, rating_bands, rating_values, livestock_factors]
+    Main pressure: waterbody_figures
+    Risk Levels: [phosphate_point_diffuse, ea_facts, ea_measures, storm_overflows, waterbody_figures, livestock, esme_indicators, rating_bands, rating_values, livestock_factors]
     Intervention hypothesis: river_status_text
     Interventions: [intervention_types, intervention_waterbodies]
   EA Data:
-    Environment Agency Scoring: [ea_classifications, ea_facts, ea_measures]
+    Environment Agency Scoring: [ea_classifications, ea_latest_classes, waterbody_figures, ea_facts, ea_measures, river_status_text]
   Land Use Data:
     River Information: [catchments, waterbody_figures]
     Habitat and Land Usage: [habitat_land_use, rating_bands]

@@ -47,7 +47,7 @@
   </section>
 
   <section class="panel navy risks-panel">
-    {{ heading("Risk Levels", info=true, dataset=location.dataset("risk_levels")) }}
+    {{ heading("Risk Levels", info=true, dataset=location.dataset("land_use_risk_levels")) }}
     {{ risk_levels(figures.risks(catchment_id, ["modification", "invasive_species", "runoff", "livestock", "overheating", "running_dry"])) }}
   </section>
 

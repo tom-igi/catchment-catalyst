@@ -89,7 +89,7 @@ Each upload replaces the whole table, so always start from a fresh download.
 
 The **rules** (Rating Bands, Rating Values, Livestock Factors, EA Measures and Ranking Points) are
 Excel tables too, in the Rules section. They're the numbers the dashboard's figures are worked
-out with when it's published (e.g. Untreated Sewage is Very High above 1,440 hours), so to change
+out with when it's published (e.g. SWW Overflows is Very High above 1,440 hours), so to change
 a rating, change its rule and publish: no file needs uploading again.
 
 ### Tables filled from an outside source (e.g. Catchments, from the Environment Agency)

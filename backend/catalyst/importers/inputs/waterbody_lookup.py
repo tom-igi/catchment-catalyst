@@ -2,8 +2,9 @@
 
 The original Power BI dashboard's central table (Waterbody Lookup.xls), typed
 up by the North Devon Biosphere: one row per waterbody. Only what nothing else
-has is kept: its 2025 ecological class, its river system, its number of farms
-and its properties on public and private sewerage.
+has is kept: its 2025 ecological class, its river system, its number of farms,
+its properties on public and private sewerage, and its main pressure (River
+Status's Main pressure box, since December 2026).
 
 The rest isn't read: its area, river length and rivers up and downstream come
 from the EA (Catchments), and its ranking is worked out when the dashboards
@@ -19,6 +20,7 @@ from .common import Input, SourceRow, Step, count
 
 ID, CLASS, SYSTEM = "WBID", "ecological_class", "River System"
 FARMS, PUBLIC, PRIVATE = "FARMS", "SWW Sewerage", "Private Sewerage"
+PRESSURE = "Main pressure"
 TABLE = "waterbody_figures"  # the one table it fills
 CLASS_YEAR = 2025  # the year of its ecological class: the EA's cycle 4 classification
 CLASSES = ("High", "Good", "Moderate", "Poor", "Bad")  # the ecological classes it can be (any case)
@@ -28,7 +30,7 @@ def work_out(rows: list[SourceRow], problems: list[str], notes: list[str]) -> di
     lookup = []
     for row in rows:
         ecological_class = _ecological_class(row, problems)
-        system = row.cells.get(SYSTEM)
+        system, pressure = row.cells.get(SYSTEM), row.cells.get(PRESSURE)
         lookup.append(FileRow(row.line, {
             "catchment_id": row.catchment_id,
             "ecological_class_year": CLASS_YEAR if ecological_class else None,
@@ -37,6 +39,7 @@ def work_out(rows: list[SourceRow], problems: list[str], notes: list[str]) -> di
             "number_of_farms": _whole(row, FARMS, problems, notes),
             "public_sewerage_properties": _whole(row, PUBLIC, problems, notes),
             "private_sewerage_properties": _whole(row, PRIVATE, problems, notes),
+            "main_pressure": str(pressure) if pressure is not None else None,
         }))
     return {TABLE: lookup}
 
@@ -90,8 +93,13 @@ STEPS = {
         ),
         Step(
             ("public_sewerage_properties", "private_sewerage_properties"), (PUBLIC, PRIVATE),
-            "As typed. Private sewerage per hectare, the Sewage (Private) tile, is worked out when publishing.",
+            "As typed. Private sewerage per hectare, the Private Sewage tile, is worked out when publishing.",
             "Waterbody Lookup[SWW Sewerage] and [Private Sewerage], shown by the measures SWW Sewerage HTML and Sewerage HTML",
+        ),
+        Step(
+            ("main_pressure",), (PRESSURE,),
+            "As typed (e.g. Mix). Where it's blank, it's left empty: River Status shows N/A for a waterbody at Good.",
+            "Waterbody Lookup[Main pressure], shown by the measure Main Pressure2 in the Main pressure card",
         ),
     ),
 }
@@ -102,7 +110,7 @@ WATERBODY_LOOKUP = Input(
     provider="The North Devon Biosphere, who keep it up to date by hand",
     file="Waterbody Lookup.xls",
     sheet="Waterbody Lookup",
-    headings=(ID, CLASS, FARMS, PUBLIC, PRIVATE, SYSTEM),
+    headings=(ID, CLASS, FARMS, PUBLIC, PRIVATE, SYSTEM, PRESSURE),
     waterbody_heading=ID,
     by_id=True,
     query="Waterbody Lookup",

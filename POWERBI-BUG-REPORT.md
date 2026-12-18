@@ -85,7 +85,8 @@ Also at the end: [questions rather than errors](#questions-rather-than-errors), 
   ecological class worked out by `[ECO2025]` (Scorecard and POMs). The same table's 2025 "Invertebrates"
   row uses the EA's 2025 file (`[InvertsClass2025]`), so the two rows can disagree.
 - **Fix:** use `[InvertsClass2025]`, falling back to the corrected `[Inverts2022]`.
-- **Ours:** no 2025 biological status until the EA's own (December 2026).
+- **Ours:** since 18 December 2026, works out 2025's as the Power BI does, but with the 2025 invertebrates
+  class (POWERBI-UPDATE-PLAN.md, question 4). With the 2025 data, it comes to the same for all 92 waterbodies.
 
 ### P3
 

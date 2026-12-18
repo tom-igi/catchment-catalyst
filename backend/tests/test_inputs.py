@@ -22,6 +22,7 @@ HABITAT = inputs.INPUTS["habitat"]
 SAGIS = inputs.INPUTS["sagis_phosphate"]
 PLANS = inputs.INPUTS["water_company_plans"]
 FACTS = inputs.INPUTS["ea_classification_facts"]
+LATEST = inputs.INPUTS["ea_latest_classification"]
 # A cut-down Waterbody Lookup.xls (an older Excel file, as the original is): Abbey River and Badgworthy
 # Water's rows from the real one, Bray with no farms figure, and a waterbody that isn't one of ours.
 LOOKUP_FILE = Path(__file__).with_name("fixtures") / "waterbody-lookup.xls"
@@ -173,7 +174,7 @@ def test_waterbody_lookup_keeps_what_only_it_has(database):
     lookup = {r.values["catchment_id"]: r.values for r in result.tables["waterbody_figures"]}
     assert lookup[ABBEY] == {
         "catchment_id": ABBEY, "ecological_class_year": 2025, "ecological_class": "Moderate", "river_system": "Coastal",
-        "number_of_farms": 24, "public_sewerage_properties": 526, "private_sewerage_properties": 610,
+        "number_of_farms": 24, "public_sewerage_properties": 526, "private_sewerage_properties": 610, "main_pressure": "Mix",
     }  # not its ranking, area, river length or rivers: they're worked out, or from the EA
     assert {i: row["number_of_farms"] for i, row in lookup.items()} == {ABBEY: 24, BADGWORTHY: 2, BRAY: None}  # Bray's is blank
     # Matched by ID: the waterbody that isn't one of ours is left out.
@@ -194,6 +195,43 @@ def test_waterbody_lookup_lists_text_in_its_figures_and_refuses_an_unknown_class
     assert two["number_of_farms"] is None  # left empty
     assert (two["ecological_class_year"], two["ecological_class"]) == (2025, "Moderate")  # written as the EA does
     assert problems == ["Row 3, ecological_class: 'Moderat' isn't one of High, Good, Moderate, Poor or Bad."]
+
+
+# --- The EA's latest classification -------------------------------------------------
+
+# Some of the columns of the EA's file for all of England (WFD_River_Canal_and_SWT_Water_Bodies_Cycle_4_
+# Classification_2025.xlsx), with Abbey River's real row.
+LATEST_HEADINGS = ("WATER_BODY_ID", "WATER_BODY_NAME", "CLASSIFICATION_YEAR", "ECOLOGICAL_CLASS", "FISH_CLASS",
+                   "INVERTEBRATES_CLASS")
+
+
+def latest_file(*rows, sheet="WFD 2025 Classifications") -> bytes:
+    return workbook((sheet, [LATEST_HEADINGS, *rows]))
+
+
+def test_the_eas_latest_classification_keeps_its_year_and_invertebrates_class(database):
+    result = run(database, latest_file(
+        (ABBEY, "Abbey River", 2025, "Moderate", None, "Good"),
+        (BADGWORTHY, "Badgworthy Water", 2025, "Good", "High", None),  # the EA has no invertebrates class
+        ("GB104028047150", "King's Brook Catchment (trib of Soar)", 2025, "Moderate", None, "Good"),
+    ), "WFD_River_Canal_and_SWT_Water_Bodies_Cycle_4_Classification_2025.xlsx", source=LATEST)
+    assert list(result.tables) == ["ea_latest_classes"]
+    assert {r.values["catchment_id"]: r.values for r in result.tables["ea_latest_classes"]} == {
+        ABBEY: {"catchment_id": ABBEY, "year": 2025, "invertebrates_class": "Good"},  # not its other classes
+        BADGWORTHY: {"catchment_id": BADGWORTHY, "year": 2025, "invertebrates_class": None},
+    }
+    assert result.notes == [  # it's for all of England
+        "1 row isn't for a catchment in the Catchments table, so it is left out: GB104028047150.",
+        "The file has no row for 1 catchment in the Catchments table: Bray (Mole to Hole Water).",
+    ]
+
+
+def test_the_eas_latest_classification_refuses_an_unknown_class_or_year(database):
+    data = latest_file((ABBEY, "Abbey River", 2025, "Moderate", None, "Goood"),
+                       (BRAY, "Bray (Mole to Hole Water)", "twenty", "Good", None, "High"), sheet="Sheet1")
+    problems = problems_with(lambda: run(database, data, "Cycle 4.xlsx", source=LATEST))  # a sheet by another name
+    assert "Row 2, INVERTEBRATES_CLASS: 'Goood' isn't one of High, Good, Moderate, Poor or Bad." in problems
+    assert "Row 3, CLASSIFICATION_YEAR: 'twenty' isn't a year." in problems
 
 
 # --- ESME ---------------------------------------------------------------------------

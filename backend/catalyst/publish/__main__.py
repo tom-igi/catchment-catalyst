@@ -18,7 +18,7 @@ import sqlalchemy as sa
 
 from catalyst.db import load_schema
 
-from .collect import PublishProblem
+from .collect import INFO_PANELS, PublishProblem
 from .run import publish_all
 
 MAP_FILE = "catchments.geojson"  # in every location's folder the publish step writes
@@ -50,6 +50,8 @@ def main(argv: list[str] | None = None) -> int:
     for location in gathered:
         print(f"{location.name}: {len(location.catchments)} catchment(s), published to {out_dir / location.slug}/")
         for dataset in location.datasets:
+            if dataset.table in INFO_PANELS:
+                continue  # only an "i" text (e.g. Risk Levels'), not a table with rows
             count = sum(len(rows) for rows in dataset.rows.values())
             about = "about the location" if dataset.key == "location_id" else f"for {len(dataset.rows)} of the catchments"
             print(f"  {dataset.title}: {count} row(s), {about}")

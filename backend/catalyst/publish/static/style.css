@@ -290,12 +290,22 @@ th[aria-sort="descending"] button::after { content: "▼"; opacity: 1; font-size
 /* River Status */
 .river-status {
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  grid-template-rows: minmax(370px, auto) minmax(370px, auto);
-  grid-template-areas: "why now risks" "hypothesis interventions interventions";
+  grid-template-rows: minmax(300px, auto) auto minmax(370px, auto);
+  grid-template-areas: "why now risks" "why pressure risks" "hypothesis interventions interventions";
 }
 .why { grid-area: why; }
 .now { grid-area: now; }
-.river-status .risks-panel { grid-area: risks; }
+.pressure { grid-area: pressure; }
+.pressure .head { margin: 0; }
+.pressure .head h2 { font-weight: 400; }
+/* Nine tiles as on the Power BI: the heading in the top left, then down the left column and down the right. */
+.river-status .risks-panel {
+  grid-area: risks; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(5, auto);
+  grid-auto-flow: column; gap: 8px; align-content: start;
+}
+.river-status .risks-panel .head { grid-column: 1; grid-row: 1; margin: 0; }
+.river-status .risks-panel .head h2 { font-size: 1.35rem; }
+.river-status .risks { display: contents; }
 .hypothesis { grid-area: hypothesis; }
 .interventions { grid-area: interventions; }
 .interventions thead th { background: var(--dark); color: #fff; border: 0; padding: 6px 8px 22px; }
@@ -317,6 +327,8 @@ th[aria-sort="descending"] button::after { content: "▼"; opacity: 1; font-size
 .scoring tbody td { color: var(--text); white-space: nowrap; }
 :where(.scoring tbody) td, :where(.years) li { background: var(--status-none); }  /* statuses with no colour of their own */
 .scoring .first-threshold { border-left: 6px solid #fff; }
+.scoring-message { margin-top: 12px; color: #fff; font-weight: 700; text-align: center; }  /* e.g. why a status was raised */
+.scoring-message p { margin: 0; }
 
 /* Land Use Data */
 .land-use {

@@ -8,7 +8,7 @@ aren't imported, or with no waterbody ID (mostly into estuaries and the sea),
 are left out. The table is only ever filled from here, so each import replaces
 all its rows.
 
-Each catchment's Untreated Sewage risk (the hours all its overflows spilled in
+Each catchment's SWW Overflows risk (the hours all its overflows spilled in
 the latest year) is worked out when the dashboards are published
 (catalyst.publish.figures), with the bands in Rating Bands.
 """

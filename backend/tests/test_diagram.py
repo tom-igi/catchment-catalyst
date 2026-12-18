@@ -281,6 +281,7 @@ def test_the_admin_page_is_the_diagram(app, client):
     rows = {t["name"]: t["rows"] for t in page_model(page.text)["tables"]}
     assert set(rows) == set(app.state.schema.metadata.tables) - {"uploads", "publishes"}
     assert rows["catchments"] == 2
-    # Few words: no numbered screenshots (Tom, 11 December 2026), and no Power BI (the page's own words, or the model's).
-    assert "screenshot" not in page.text.lower() and client.get("/admin/screenshots").status_code == 404
+    # Few words: no numbered screenshots page (Tom, 11 December 2026; each panel's screenshot is beside how it's
+    # worked out since 18 December 2026: test_worked.py), and no Power BI (the page's own words, or the model's).
+    assert client.get("/admin/screenshots").status_code == 404 and "/admin/screenshots\"" not in page.text
     assert "split-title" not in page.text and "power bi" not in page.text.lower()

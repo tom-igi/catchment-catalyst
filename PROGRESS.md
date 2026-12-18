@@ -3,7 +3,33 @@
 Where the build is up to, the decisions made along the way, and what's next.
 For the overall design, see [PLAN.md](PLAN.md). For commands, see [README.md](README.md).
 
-**Last updated:** 11 December 2026 (on the branch `changing-to-store-data`, not committed: the database now holds the data as it came, and the dashboard's figures (ranking, ratings, risk tiles, the EA's values and thresholds, the Intervention Summary's counts and costs) are worked out when publishing, with the rules in five new tables. Intervention Unit Costs is now part of Intervention Types. See "Storing data, working figures out at publish" below.)
+**Last updated:** 18 December 2026. The Power BI has been updated (new copy in `Reference/ReferenceData/Waterbody
+Scorecards - new/`). [POWERBI-UPDATE-PLAN.md](POWERBI-UPDATE-PLAN.md) has the review: what changed, everything
+ours is missing (nine risk tiles with SWW Treated Sewage, Main pressure, the EA Data 2025 statuses and message,
+Sewerage Data in three sections with permits and priority flags, a new EA Inspections tab), four questions
+for Tom, and a six-step plan. Tom agreed with all four recommendations. **Step 1 is done locally:** River
+Status's nine tiles (with SWW Treated Sewage, checked against the Power BI for all 92 waterbodies), Main pressure
+and the info texts; through uploads 62–64. **Step 2 is done locally too:** the EA Data page's 2025 group statuses
+(all 552 cells checked against the Power BI), its message and info text; a new source file, the EA's latest
+classification (EA Latest Classes); uploads 65–67. Not committed. The plan's "Step 1, done" and "Step 2, done"
+sections list what the live server needs.
+
+**Also 18 December 2026: an example of screenshots and "how it's worked out" on the admin page, for Tom to
+agree before the rest are done.** Tom asked for screenshots on the admin page again, far right and collapsible,
+each with one dashboard table picked out, and between the data tables and each screenshot the calculation from
+the tables to it. Built for one panel, Land Use Data's **Habitat and Land Usage**. On screens 1280px and wider the
+diagram has two more columns: **How it's worked out** (a box with the formulas, in the row of the first table it
+uses, with a line from each of its tables: Habitat & Land Use and Rating Bands) and **On the dashboard** (the
+Land Use Data page for Lower Little River Dart with the panel framed in yellow and black, the rest faded; **Hide**
+folds it to one line; clicking it opens it full size). Narrower, they go under their row. Clicking the box
+(`/admin#worked-land-use-habitat`) shows the calculation with Lower Little River Dart's real numbers, worked out
+from the tables as they are now by the publish step's own code: its rows in each table, the steps, a table of
+each row worked out (m² → ha → % → its band), and what the page shows (checked by a test against the published
+page). New: `catalyst/admin/worked.py` (the panels, and how each is worked out), `catalyst/admin/screenshots/`
+(`take.mjs`, its README, the screenshot and `screenshots.json`), `tests/test_worked.py`. Not committed. Tom agreed with it;
+doing every other panel is [WORKED-OUT-PLAN.md](WORKED-OUT-PLAN.md), after the Power BI plan.
+
+**Before that:** 11 December 2026 (on the branch `changing-to-store-data`, since merged: the database now holds the data as it came, and the dashboard's figures (ranking, ratings, risk tiles, the EA's values and thresholds, the Intervention Summary's counts and costs) are worked out when publishing, with the rules in five new tables. Intervention Unit Costs is now part of Intervention Types. See "Storing data, working figures out at publish" below.)
 
 ---
 
@@ -15,7 +41,7 @@ Tom to run things himself, 29 October 2026).
 ```bash
 docker compose up -d                      # start the local database, admin page and dashboard preview
 docker compose run --rm schema plan       # should say "The database already matches schema.yaml."
-docker compose run --rm test              # run the tests (294 passing at the last update)
+docker compose run --rm test              # run the tests (305 passing at the last update)
 docker compose run --rm publish           # rebuild the dashboard pages (or the admin page's Publish button)
 ```
 
@@ -196,18 +222,19 @@ branch is left aside). **Not committed yet: Tom is testing it locally.**
 |---|---|---|---|
 | `catchments` | Core | Every EA river waterbody: details, outline, river line, length, upstream/downstream IDs and their names (`neighbour_names`, 11 December 2026). Its area is worked out from the outline. Filled only by the importer. | 92 (every North Devon river) |
 | `locations` | Core | ID, name, and the list of catchment IDs | 1 (North Devon, with the 92 catchments) |
-| `datasets` | Core, Excel | The text in each "i" button: one row per data table that has one (table name, text) | 7 |
-| `rating_bands`, `rating_values`, `livestock_factors`, `ea_measures`, `ranking_points` | Core, Excel (the rules) | The rules the dashboard's figures are worked out with: see "Storing data" above | 45, 20, 5, 11, 15 |
-| `uploads` | Core | Every upload: the table or source file it was for (`uploaded_to`), its file name and the file itself (since 20 November 2026), who, when, status, rows added / changed / deleted (and each table's, for a source file) | 59 |
-| `publishes` | Core | Every publish of the dashboards: when, and who (empty for the publish command) | 26 |
+| `datasets` | Core, Excel | The text in each "i" button: one row per data table or panel that has one (table name, text) | 9 |
+| `rating_bands`, `rating_values`, `livestock_factors`, `ea_measures`, `ranking_points` | Core, Excel (the rules) | The rules the dashboard's figures are worked out with: see "Storing data" above | 50, 20, 5, 11, 15 |
+| `uploads` | Core | Every upload: the table or source file it was for (`uploaded_to`), its file name and the file itself (since 20 November 2026), who, when, status, rows added / changed / deleted (and each table's, for a source file) | 67 |
+| `publishes` | Core | Every publish of the dashboards: when, and who (empty for the publish command) | 34 |
 | `ea_classifications` | Data, EA | The EA's status for each classification item and year (2009 to 2022), per catchment | 27,294 |
 | `ea_rnags` | Data, EA | The EA's reasons for not achieving good: element, activity, sector | 513 |
 | `storm_overflows` | Data, EA | Each storm overflow's spills (hours, count) per year, 2021 to 2025, with its location | 755 (about 150 overflows into 57 catchments) |
 | `river_obstacles` | Data, River Obstacles | Weirs, culverts, fords and so on, with their location | 423 (in 80 catchments) |
 | `postcodes` | Data, Ordnance Survey | Each postcode whose centre is inside a catchment, for the postcode search | 5,104 (in all 92) |
 | `ea_facts` | Data, source file (EA classification facts) | The EA's facts that EA Measures use, as the EA sends them: a value per monitoring site per year (e.g. a Fish EQR), and the boundaries the thresholds are read from. Replaced EA Scores and EA Thresholds, 11 December 2026 | 11,617 (all 92) |
+| `ea_latest_classes` | Data, source file (the EA's latest classification, cycle 4 2025, for all of England) | Each waterbody's 2025 invertebrates class, which the Catchment Data Explorer doesn't have yet: the EA Data page's 2025 Invertebrates, and part of its worked-out 2025 Biological quality elements. Added 18 December 2026 | 92 (2 with no class) |
 | `habitat_land_use` | Data, source file (Natural England habitats) | Area of each habitat type, in m² as the file gives it | 459 (all 92) |
-| `river_status_text` | Data, Excel (written by the North Devon Biosphere) | Why is the river failing?, What is happening now?, the intervention hypothesis and its confidence | 92 |
+| `river_status_text` | Data, Excel (written by the North Devon Biosphere) | Why is the river failing?, What is happening now?, the intervention hypothesis and its confidence; and a message under the EA Data page's table (5 waterbodies, since 18 December 2026) | 92 |
 | `esme_indicators` | Data, source file (ESME) | ESME's five values the Modification, Runoff, Running Dry, Invasive Species and Overheating tiles are worked out from (was ESME Risk Levels, with the tiles) | 92 |
 | `waterbody_figures` | Data, source file (Waterbody Lookup) | One row per waterbody: the EA's 2025 ecological class, which the Catchment Data Explorer doesn't have yet (the maps, the 2025 classification, the class counts and the ranking); the river system (River Information); the number of farms (none for Upper East Lyn River); and properties on public (SWW) and private sewerage. Was five tables until 20 November 2026; its ranking, area, length, rivers and private sewerage rating went 11 December 2026 (worked out, or from the EA) | 92 |
 | `livestock` | Data, source file (APHA) | Number of each kind of livestock (or "Less than 5") and its density per km² | 460 (all 92) |

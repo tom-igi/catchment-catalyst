@@ -260,8 +260,10 @@ tables:
     title: Datasets
     description: >-
       The text in the dashboard's "i" info buttons: one row for each data
-      table that has one, plus the Risk Levels panel (risk_levels) and the
-      Catchment Ranking panel (catchment_rankings). A panel's "i" button is
+      table that has one, plus panels that aren't a table's: Risk Levels on
+      River Status (risk_levels) and on Land Use Data (land_use_risk_levels),
+      Main Pressure (main_pressure) and Catchment Ranking
+      (catchment_rankings). A panel's "i" button is
       greyed out until it has a row here. Text can have paragraphs, bullets,
       bold, links, headings and sections, written as described under Location
       Text.
@@ -273,9 +275,10 @@ tables:
         primary_key: true
         description: >-
           The data table, by its name in the database (shown under its title
-          when you click it on the admin page), e.g. livestock. Or risk_levels,
-          for the Risk Levels panel, or catchment_rankings, for the Catchment
-          Ranking panel
+          when you click it on the admin page), e.g. livestock. Or a panel:
+          risk_levels (River Status's Risk Levels), land_use_risk_levels (Land
+          Use Data's), main_pressure (Main Pressure) or catchment_rankings
+          (Catchment Ranking)
       info_text:
         type: text
         example:
@@ -297,21 +300,24 @@ tables:
       How a figure becomes a level, such as a livestock density becoming High:
       one row per level of each rule. The figure gets the level of the
       highest band it reaches, and the band with "otherwise" if it reaches
-      none. Used for the Livestock Density Ratings, the Untreated Sewage,
-      Sewage (Private) and Livestock tiles, and Habitat's Relative Coverage.
+      none. Used for the Livestock Density Ratings, the SWW Treated Sewage,
+      SWW Overflows, Private Sewage and Livestock tiles, and Habitat's
+      Relative Coverage.
     filled_by: excel
     columns:
       rule:
         type: text
-        example: [Livestock density, Livestock density, Livestock density, Untreated Sewage]
+        example: [Livestock density, Livestock density, Livestock density, SWW Overflows]
         primary_key: true
         description: >-
           Which figure it rates: Livestock density (per km², on the Land Use
           Data page), Habitat coverage (% of the waterbody's habitat areas),
           or one of the Risk Levels tiles: Livestock (nitrogen and phosphate,
-          kg a year per km²), Untreated Sewage (storm overflow spill hours in
-          the latest year) or Sewage (Private) (properties on private
-          sewerage per hectare)
+          kg a year per km²), SWW Treated Sewage (phosphate in mg/l from
+          treated sewage: SAGIS's Continuous share in 2025 times the latest
+          phosphate), SWW Overflows (storm overflow spill hours in the latest
+          year) or Private Sewage (properties on private sewerage per
+          hectare)
       applies_to:
         type: text
         example: [Beef cattle, Beef cattle, Beef cattle, All]
@@ -730,6 +736,37 @@ data_tables:
         required: true
         description: The EA's FACTVALUE, as a number
 
+  ea_latest_classes:
+    title: EA Latest Classes
+    description: >-
+      The EA's classes for its latest year (2025, cycle 4) that the EA Data
+      page needs and the Catchment Data Explorer (EA Classifications)
+      doesn't have yet, one row per catchment, from the EA's file for all of
+      England. Only the invertebrates class is kept: that year's
+      Biological quality elements, Physico-chemical and other group
+      statuses are worked out from it and the EA's facts when publishing,
+      as on the original dashboard.
+    filled_by: input
+    input: ea_latest_classification
+    columns:
+      catchment_id:
+        type: text
+        example: [GB108050014460, GB108050014340, GB108050013950, GB108050008080]
+        primary_key: true
+        references: catchments.id
+      year:
+        type: integer
+        example: [2025, 2025, 2025, 2025]
+        required: true
+        description: The EA's CLASSIFICATION_YEAR, the EA Data page's column its class goes in
+      invertebrates_class:
+        type: text
+        example: [Good, High, Good, Good]
+        description: >-
+          The EA's INVERTEBRATES_CLASS: High, Good, Moderate, Poor or Bad, or
+          empty where it has none. The EA Data page's Invertebrates status
+          that year
+
   habitat_land_use:
     title: Habitat & Land Use
     description: >-
@@ -1041,7 +1078,8 @@ data_tables:
     title: River Status Text
     description: >-
       The River Status page's text, written by the North Devon Biosphere: one
-      row per catchment. Text can have paragraphs, bullets, bold, links,
+      row per catchment (and a message under the EA Data page's table, for a
+      few). Text can have paragraphs, bullets, bold, links,
       headings and sections, written as described under Location Text.
     filled_by: excel
     columns:
@@ -1078,6 +1116,17 @@ data_tables:
         type: text
         example: [Med-High, Med-High, Med-High, Medium]
         description: How confident the hypothesis is, shown after its heading, e.g. Low, Medium, Med-High, High
+      ea_data_message:
+        type: text
+        example:
+          - "This is a heavily modified river and the classification is elevated to Moderate"
+          - "This river is reduced to Moderate as it is failing on specific pollutants"
+          - "The EA has confirmed that Phosphate should be at Good status. We will update this table ASAP"
+          - "The EA has confirmed that Phosphate should be at Good status. We will update this table ASAP"
+        description: >-
+          Shown under the EA Data page's table, where there's something to
+          say about its statuses (e.g. why the EA raised or lowered one).
+          Empty for most
 
   esme_indicators:
     renamed_from: esme_risk_levels
@@ -1121,8 +1170,9 @@ data_tables:
     description: >-
       The figures only the Waterbody Lookup has, one row per catchment, as
       the North Devon Biosphere types them: its 2025 ecological class, its
-      river system, its number of farms and its properties on public and
-      private sewerage. A figure the lookup doesn't have is left empty. (The
+      river system, its number of farms, its properties on public and
+      private sewerage, and its main pressure. A figure the lookup doesn't
+      have is left empty. (The
       ranking is worked out when publishing, and the area, river length and
       rivers up and downstream come from Catchments.)
     filled_by: input
@@ -1161,8 +1211,16 @@ data_tables:
         example: [467, 1295, 1428, 826]
         description: >-
           Properties on private sewerage (e.g. septic tanks). Per hectare of
-          the catchment, it's the Sewage (Private) tile, worked out when
+          the catchment, it's the Private Sewage tile, worked out when
           publishing.
+      main_pressure:
+        type: text
+        example: [Mix, Mix, Agriculture, Special case]
+        description: >-
+          The main pressure stopping it reaching Good, as the catchment
+          partnership judged it: Wastewater, Agriculture, Mix (of the two),
+          Fish or Special case; N/A for a waterbody at Good. (Where it's
+          empty and the waterbody is at Good, River Status shows N/A too)
 
   # ---------------------------------------------------------------------------
   #  Waterbody Dashboard: land use and sewerage, one catchment at a time

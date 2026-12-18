@@ -16,12 +16,19 @@ def band(rule, applies_to, comparison, level, value=None):
 @pytest.mark.parametrize("hours, level", [(1440, "High"), (1440.01, "Very High"), (720.5, "High"), (240, "Low"), (120, "Very Low"),
                                           (121, "Low"), (0, "Very Low")])
 def test_above_bands(hours, level):
-    assert STARTING.band("Untreated Sewage", None, hours) == level  # bands for All
+    assert STARTING.band("SWW Overflows", None, hours) == level  # bands for All
 
 
 @pytest.mark.parametrize("per_ha, level", [(0.0, "Very Low"), (0.1, "Low"), (0.149, "Low"), (0.15, "Medium"), (0.99, "High"), (1.0, "Very High")])
 def test_at_or_above_bands(per_ha, level):
-    assert STARTING.band("Sewage (Private)", None, per_ha) == level
+    assert STARTING.band("Private Sewage", None, per_ha) == level
+
+
+@pytest.mark.parametrize("mg_per_l, level", [(0.0, "Very Low"), (0.0049, "Very Low"), (0.005, "Low"), (0.0199, "Medium"),
+                                             (0.02, "High"), (0.03, "Very High")])
+def test_treated_sewage_bands(mg_per_l, level):
+    # The Power BI's: under 0.005 Very Low, under 0.01 Low, under 0.02 Medium, under 0.03 High, otherwise Very High.
+    assert STARTING.band("SWW Treated Sewage", None, mg_per_l) == level
 
 
 @pytest.mark.parametrize("applies_to, figure, level", [
@@ -33,7 +40,7 @@ def test_bands_for_each_kind(applies_to, figure, level):
 
 
 def test_no_figure_or_no_bands_is_no_level():
-    assert STARTING.band("Untreated Sewage", None, None) is None
+    assert STARTING.band("SWW Overflows", None, None) is None
     assert STARTING.band("Livestock density", "Llamas", 50) is None and not STARTING.has_band("Livestock density", "Llamas")
     assert STARTING.has_band("Habitat coverage", "Urban") and STARTING.has_band("Livestock", "anything")  # All's
     # Without an otherwise band, a figure under the lowest has none.
@@ -114,5 +121,5 @@ def test_the_starting_rules_fit_their_tables(engine):
 
 def test_empty_rules_give_nothing():
     empty = rules.Rules()
-    assert empty.band("Untreated Sewage", None, 2000) is None and empty.level("ESME", "Runoff", 2) is None
+    assert empty.band("SWW Overflows", None, 2000) is None and empty.level("ESME", "Runoff", 2) is None
     assert empty.ranking_points("Ecological", "Good") is None and empty.measures == []

@@ -1,0 +1,19 @@
+{
+  "taken": "2026-12-18",
+  "dashboard": "http://localhost:8080/north-devon/",
+  "waterbody": {
+    "id": "GB108050014340",
+    "name": "Lower Little River Dart"
+  },
+  "shots": [
+    {
+      "id": "land-use-habitat",
+      "file": "land-use-habitat.webp",
+      "page": "Land Use Data",
+      "panel": "Habitat and Land Usage",
+      "path": "land-use/GB108050014340/",
+      "width": 2035,
+      "height": 1317
+    }
+  ]
+}

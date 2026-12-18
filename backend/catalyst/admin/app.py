@@ -13,6 +13,9 @@
     /admin/publish                    publish the dashboards (the Publish button at the top of /admin)
     /admin/ai-input?catchment=<ID>    a waterbody's data, and its neighbours' up and downstream, as a text file
                                       for an AI to write its River Status Text from (see ai_input.py)
+    /admin#worked-<panel>             the diagram with how a dashboard panel is worked out open (see worked.py)
+    /admin/worked/<panel>             ...its calculation, with the screenshot's waterbody's numbers, as JSON
+    /admin/screenshots/<file>         a dashboard page with a panel picked out (see worked.py)
 
 Every page needs a login. Every table can be downloaded. Two kinds can be
 uploaded: tables marked `filled_by: excel` in schema.yaml, as an edited copy of
@@ -35,7 +38,7 @@ from zoneinfo import ZoneInfo
 
 import sqlalchemy as sa
 from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import JSONResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from geoalchemy2 import Geometry
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -45,7 +48,7 @@ from catalyst import publish
 from catalyst.db import load_schema
 from catalyst.importers import excel, inputs
 
-from . import ai_input, diagram, examples, passwords, uploads
+from . import ai_input, diagram, examples, passwords, uploads, worked
 from .settings import Settings
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -161,6 +164,7 @@ def _render_home(request: Request, status_code: int = 200, problems: dict | None
         counts = None
     try:
         model = diagram.model(schema, counts)
+        model["views"] = worked.model(schema)  # how each dashboard panel is worked out, and its screenshot
     except ValueError as e:  # e.g. diagram.yaml names a table that's been renamed
         raise HTTPException(500, f"The page couldn't be made: {e}") from e
     with state.engine.connect() as conn:
@@ -176,6 +180,30 @@ def _render_home(request: Request, status_code: int = 200, problems: dict | None
     if problems:
         model["problems"] = problems
     return _render(request, "home.html", model=model, publishing=publishing, ai_choices=ai_choices, status_code=status_code)
+
+
+# --- How each dashboard panel is worked out, and its screenshot (the right of /admin) ------------------------
+
+@router.get("/worked/{view_id}")
+def worked_out(request: Request, user: User, view_id: str):
+    """A panel's calculation with the screenshot's waterbody's numbers, worked out now by the publish step's code."""
+    state = request.app.state
+    with state.engine.connect() as conn:
+        try:
+            return JSONResponse(worked.work_out(conn, state.schema, view_id))
+        except worked.NotFound:
+            raise HTTPException(404, "There's no such panel, or its waterbody isn't in a location.") from None
+        except publish.PublishProblem as e:
+            raise HTTPException(500, f"It couldn't be worked out: {e}") from None
+
+
+@router.get("/screenshots/{name}")
+def screenshot(user: User, name: str):
+    try:
+        path = worked.screenshot(name)
+    except worked.NotFound:
+        raise HTTPException(404, "There's no screenshot by that name.") from None
+    return FileResponse(path, media_type="image/webp", headers={"Cache-Control": "private, max-age=300"})
 
 
 # --- Input for AI (at the bottom of /admin) ----------------------------------------------

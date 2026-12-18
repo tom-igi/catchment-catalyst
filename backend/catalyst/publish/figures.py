@@ -45,6 +45,7 @@ PHOSPHATE = "phosphate_sources"
 PHOSPHATE_SPLIT = "phosphate_point_diffuse"
 IMPROVEMENTS = "sewerage_improvements"
 WATERBODY_FIGURES = "waterbody_figures"  # the Waterbody Lookup's: 2025 class, river system, farms and sewerage properties
+LATEST_CLASSES = "ea_latest_classes"  # the EA's 2025 invertebrates class, from its file for all of England
 LOCATION_TEXT = "location_text"
 INTERVENTION_TYPES = "intervention_types"
 INTERVENTION_WATERBODIES = "intervention_waterbodies"
@@ -84,11 +85,26 @@ SCORING_ITEMS = [
 # Best first. Statuses not listed are counted after these.
 STATUS_ORDER = ["High", "Good", "Moderate", "Poor", "Bad"]
 
+# The groups of elements whose status the EA Data page works out in its newest year (2025), where the EA hasn't
+# classified that year yet, as the Power BI does. Each is a classification item above.
+BIOLOGICAL = "Biological quality elements"
+FISH = "Fish"
+INVERTEBRATES = "Invertebrates"
+COMBINED = "Macrophytes and Phytobenthos Combined"
+COMBINED_ELEMENTS = ("Macrophytes Sub Element", "Phytobenthos Sub Element")
+PHYS_CHEM = "Physico-chemical quality elements"
+PHYS_CHEM_ELEMENTS = ("Ammonia (Phys-Chem)", "Dissolved oxygen", "Phosphate", "Temperature")
+PHYS_CHEM_LOWEST = "Moderate"  # physico-chemical elements can't make it worse than Moderate
+PH = "pH"
+HYDROMORPHOLOGY = "Hydromorphological Supporting Elements"
+
 # The Risk Levels tiles, by the name the templates ask for them by: each tile's name on the dashboard, which is
-# also its rule's name in Rating Bands (or its applies_to under ESME in Rating Values).
+# also its rule's name in Rating Bands (or its applies_to under ESME in Rating Values). Named as on the Power BI
+# since December 2026 (SWW Overflows was Untreated Sewage, and Private Sewage was Sewage (Private)).
 RISK_NAMES = {
-    "untreated_sewage": "Untreated Sewage",
-    "sewage_private": "Sewage (Private)",
+    "sww_treated_sewage": "SWW Treated Sewage",
+    "sww_overflows": "SWW Overflows",
+    "private_sewage": "Private Sewage",
     "livestock": "Livestock",
     "runoff": "Runoff",
     "modification": "Modification",
@@ -109,6 +125,10 @@ LIVESTOCK_DENSITY = "Livestock density"  # rules in Rating Bands that aren't a t
 HABITAT_COVERAGE = "Habitat coverage"
 # The Sewerage Data page's Source of Phosphate groups, in order.
 DISCHARGES = ["Continuous", "Diffuse"]
+CONTINUOUS = "Continuous"  # SAGIS's share of the phosphate from treated sewage (the SWW Treated Sewage tile)
+TREATED_SEWAGE_YEAR = 2025  # the SAGIS year the SWW Treated Sewage tile uses, as on the Power BI
+PHOSPHATE_ITEM = "Phosphate"  # the classification item of EA Measures' phosphate measure
+MAIN_PRESSURE_NONE = "N/A"  # Main pressure where the lookup has none and the waterbody is at Good, as its info says
 
 # Failing elements: the original's ten items (its "Failing Parameters" measures), when Moderate, Poor or Bad in the
 # catchment's latest classification year. Matched ignoring case, as Power BI does (the EA writes e.g. "Dissolved
@@ -274,9 +294,12 @@ class Figures:
 
     def scoring_years(self) -> list[int]:
         """The EA Data page's years, newest first: the latest classification years (with a year only the Waterbody
-        Lookup has, 2025). Facts from other years aren't shown, as on the original."""
+        Lookup and EA Latest Classes have, 2025). Facts from other years aren't shown, as on the original."""
+        latest = self.location.dataset(LATEST_CLASSES)
+        latest_years = {row["year"] for rows in (latest.rows.values() if latest else []) for row in rows}
         return sorted(
-            {year for results in self.results.values() for _, year in results} | set(self.years), reverse=True,
+            {year for results in self.results.values() for _, year in results} | set(self.years) | latest_years,
+            reverse=True,
         )[:SCORING_YEARS]
 
     def measured(self, catchment_id: str) -> dict[str, Measured]:
@@ -316,7 +339,9 @@ class Figures:
         return self._measured[catchment_id]
 
     def scoring(self, catchment_id: str) -> Scoring:
-        """The EA Data page's grid: the EA's statuses for each item, with the measured values and thresholds where there are any."""
+        """The EA Data page's grid: the EA's statuses for each item, with the measured values and thresholds where there are any.
+        In its newest year (2025), which the EA's Catchment Data Explorer doesn't have yet, the invertebrates come from
+        EA Latest Classes, and the groups of elements are worked out (_work_out_groups)."""
         years = self.scoring_years()
         statuses: dict[str, dict[int, str]] = {}  # item -> year -> the EA's status
         for (item, year), row in self.results.get(catchment_id, {}).items():
@@ -326,7 +351,13 @@ class Figures:
         ecological = {year: status for year, status in self.ecological.get(catchment_id, {}).items() if year in years}
         if ecological:
             statuses[ECOLOGICAL] = ecological
+        # Invertebrates: in a year the EA's Catchment Data Explorer doesn't have yet (2025), from EA Latest Classes.
+        latest = self._one(LATEST_CLASSES, catchment_id)
+        if latest.get("invertebrates_class") and latest["year"] in years:
+            statuses.setdefault(INVERTEBRATES, {}).setdefault(latest["year"], latest["invertebrates_class"])
         measured = self.measured(catchment_id)
+        if years:
+            self._work_out_groups(statuses, measured, years)
 
         def measure_row(name: str, item_statuses: dict[int, str], prefer_item: bool) -> ScoringRow:
             found = measured[name]
@@ -338,14 +369,11 @@ class Figures:
                 cells[year] = Cell(text, status)
             return ScoringRow(name, cells, found.thresholds)
 
-        def item_measures(item: str) -> list[str]:
-            return [m["measure"] for m in self.rules.measures if rules_tables.key(m["class_item"]) == rules_tables.key(item)]
-
         rows: list[ScoringRow] = []
         placed: set[str] = set()
         for item in SCORING_ITEMS:
             item_statuses = statuses.get(item, {})
-            configured = item_measures(item)
+            configured = self._item_measures(item)
             here = [m for m in configured if m in measured]
             placed.update(configured)
             if len(configured) == 1 and here:
@@ -358,6 +386,59 @@ class Figures:
         for name in sorted(set(measured) - placed, key=str.lower):
             rows.append(measure_row(name, {}, prefer_item=False))
         return Scoring(years, rows)
+
+    def _item_measures(self, item: str) -> list[str]:
+        """EA Measures' measures of a classification item (e.g. Inverts NTAXA (EQR) and Inverts ASPT (EQR) for
+        Invertebrates), in order."""
+        return [m["measure"] for m in self.rules.measures if rules_tables.key(m["class_item"]) == rules_tables.key(item)]
+
+    def _work_out_groups(self, statuses: dict[str, dict[int, str]], measured: dict[str, Measured], years: list[int]) -> None:
+        """Fill in the groups of elements' statuses in the EA Data page's newest year (2025), where the EA hasn't
+        classified it yet, as the Power BI works them out (its measures MacrophytesPhytoCombined2025, BQE2025,
+        PhysChem2025_Status, pH2025 and HydroMorph2025). A status the EA has is kept. The statuses come from the
+        measures' values and thresholds in EA Measures (e.g. Fish (EQR) under 0.4 is Poor).
+
+        One difference, decided in December 2026: Biological quality elements counts the Invertebrates row's own
+        status (that year's, from EA Latest Classes), where the Power BI's BQE2025 uses 2019's (POWERBI-BUG-REPORT.md,
+        P2). With the 2025 data, it comes to the same for every North Devon waterbody."""
+        year, before = years[0], years[1] if len(years) > 1 else None
+
+        def of_measures(items: tuple[str, ...], in_year: int | None = None) -> list[str]:
+            """The statuses of the items' measures: in that year, or else each one's latest (the newest of the page's
+            years it has a value in)."""
+            found = []
+            for item in items:
+                for name in self._item_measures(item):
+                    by_year = measured[name].statuses if name in measured else {}
+                    status = by_year.get(in_year) if in_year else next((by_year[y] for y in years if y in by_year), None)
+                    if status:
+                        found.append(status)
+            return found
+
+        def latest(item: str) -> str | None:
+            by_year = statuses.get(item, {})
+            return by_year[max(by_year)] if by_year else None
+
+        def fill(item: str, status: str | None) -> None:
+            if status and year not in statuses.get(item, {}):
+                statuses.setdefault(item, {})[year] = status
+
+        def year_before(item: str) -> str | None:
+            return statuses.get(item, {}).get(before) if before else None
+
+        # Macrophytes and Phytobenthos Combined: the worse of the two sub elements' latest values.
+        fill(COMBINED, _worst(of_measures(COMBINED_ELEMENTS)))
+        # Biological: the worst of fish's latest value, the invertebrates and the combined macrophytes and phytobenthos.
+        fill(BIOLOGICAL, _worst(of_measures((FISH,)) + [s for s in (latest(INVERTEBRATES), latest(COMBINED)) if s]))
+        # Physico-chemical: from its elements' values that year (no lower than Moderate); without any, the year before's.
+        found = of_measures(PHYS_CHEM_ELEMENTS, year)
+        fill(PHYS_CHEM, _better(_worst(found), PHYS_CHEM_LOWEST) if found else year_before(PHYS_CHEM))
+        # pH: the worse of pH Lower and pH Upper that year; without either, the year before's.
+        found = of_measures((PH,), year)
+        fill(PH, _worst(found) if found else year_before(PH))
+        # Hydromorphological: the year before's. (The Power BI works it out from that year's hydrology and morphology,
+        # which the EA doesn't have for a year it hasn't classified, so it shows the year before's too.)
+        fill(HYDROMORPHOLOGY, year_before(HYDROMORPHOLOGY))
 
     def failing_elements(self, catchment_id: str) -> list[str]:
         """The original's ten items that are Moderate, Poor or Bad in the EA's latest year for the catchment (its
@@ -578,9 +659,11 @@ class Figures:
             name = RISK_NAMES[tile]
             if tile in ESME_COLUMNS:
                 level = self.rules.level(ESME_RULE, name, self._one(ESME, catchment_id).get(ESME_COLUMNS[tile]))
-            elif tile == "untreated_sewage":
+            elif tile == "sww_treated_sewage":
+                level = self.rules.band(name, None, self.treated_sewage_phosphate(catchment_id))
+            elif tile == "sww_overflows":
                 level = self.rules.band(name, None, self.spill_hours(catchment_id))
-            elif tile == "sewage_private":
+            elif tile == "private_sewage":
                 level = self.rules.band(name, None, self.properties(catchment)["private_per_ha"])
             else:
                 load = self.livestock_load(catchment_id)
@@ -588,9 +671,39 @@ class Figures:
             levels.append((name, level))
         return levels
 
+    def latest_phosphate(self, catchment_id: str) -> float | None:
+        """The catchment's latest phosphate (mg/l), as the Power BI's LatestPhosphate: the value of EA Measures'
+        phosphate measure (the median of its facts, not rounded) in the latest of the EA Data page's years that has
+        one. None if it has none."""
+        years = self.scoring_years()
+        measured = self.measured(catchment_id)
+        for measure in self.rules.measures:
+            if rules_tables.key(measure["class_item"]) == rules_tables.key(PHOSPHATE_ITEM) and measure["measure"] in measured:
+                values = {year: value for year, value in measured[measure["measure"]].values.items() if year in years}
+                if values:
+                    return values[max(values)]
+        return None
+
+    def treated_sewage_phosphate(self, catchment_id: str, year: int = TREATED_SEWAGE_YEAR) -> float | None:
+        """The phosphate (mg/l) estimated to come from the water company's treated sewage in that year (the SWW
+        Treated Sewage tile, for 2025): SAGIS's Continuous share of the phosphate that year (%) / 100 times the latest
+        phosphate, as the Power BI's "Phosphate from Treated Sewage" does. None if either is missing."""
+        _, groups = self.phosphate_discharges(catchment_id)
+        share = dict(groups).get(CONTINUOUS, {}).get(year)
+        latest = self.latest_phosphate(catchment_id)
+        return share / 100 * latest if share is not None and latest is not None else None
+
+    def main_pressure(self, catchment_id: str) -> str | None:
+        """The main pressure stopping the catchment reaching Good, as the Waterbody Lookup has it (e.g. Mix), or N/A
+        where it has none and the catchment is at Good. None if neither."""
+        pressure = self._one(WATERBODY_FIGURES, catchment_id).get("main_pressure")
+        if pressure:
+            return pressure
+        return MAIN_PRESSURE_NONE if self.status(catchment_id) == "Good" else None
+
     def spill_hours(self, catchment_id: str) -> float | None:
         """The hours all the catchment's storm overflows spilled in the latest year of the location's returns (the
-        Untreated Sewage tile). As on the original, a catchment with no overflows that year has 0 hours, and an
+        SWW Overflows tile). As on the original, a catchment with no overflows that year has 0 hours, and an
         overflow with no figure adds nothing. None if the location has no returns."""
         overflows = self.location.dataset(OVERFLOWS)
         everywhere = [row for rows in (overflows.rows.values() if overflows else []) for row in rows]
@@ -663,7 +776,7 @@ class Figures:
 
     def properties(self, catchment: dict[str, Any]) -> dict[str, Any]:
         """Properties on public and private sewerage, and private sewerage per hectare of the catchment (its area from
-        its boundary, as the EA works it out). The last is the Sewage (Private) tile."""
+        its boundary, as the EA works it out). The last is the Private Sewage tile."""
         row = self._one(WATERBODY_FIGURES, catchment["id"])
         private, area = row.get("private_sewerage_properties"), catchment.get("area_ha")
         return {
@@ -872,6 +985,16 @@ def measured_text(value: float | None) -> str:
         return ""
     text = f"{value:.2f}"
     return text if float(text) == value else re.sub(r"0+$", "", f"{value:.6f}")
+
+
+def _worst(statuses: list[str]) -> str | None:
+    """The worst of some statuses (e.g. Poor of Good and Poor), or None if there are none."""
+    return max(statuses, key=lambda s: _rank(s, STATUS_ORDER)) if statuses else None
+
+
+def _better(first: str | None, second: str) -> str | None:
+    """The better of two statuses (e.g. Moderate of Poor and Moderate); None if the first is."""
+    return min(first, second, key=lambda s: _rank(s, STATUS_ORDER)) if first else None
 
 
 def _rank(name: str, order: list[str]) -> tuple[int, str]:
