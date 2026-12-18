@@ -12,13 +12,14 @@ What's in it:
 - The waterbody's current River Status Text, so the AI can improve it. The neighbours' are left out, so earlier
   wording isn't copied across.
 - For each waterbody, a summary worked out by the dashboard's own code (latest status, failing elements, the EA's
-  reasons, the risk tiles, its ranking), so the AI sees what the public sees, then its rows in every data table about
-  catchments. A new table is in it with nothing to write here.
+  reasons, the risk tiles, its ranking among the location's waterbodies), so the AI sees what the public sees, then
+  its rows in every data table about catchments. A new table is in it with nothing to write here.
 
 Left out: Postcodes (no use to an AI), map shapes, row IDs and coordinates (grid references are kept), and tables about
 a whole location (e.g. Location Text), which aren't about the waterbody (Intervention Types only names the
 interventions). EA Classifications is a grid, an item per row and a year per column, as it's most of the data
-otherwise.
+otherwise, and EA Facts is shown as the EA Data page shows it (each measure's values and thresholds), not as the
+hundreds of facts it's worked out from.
 
 It's plain text laid out in Markdown (headings, tables), which any AI chat reads, pasted in or attached, and which can
 be checked in Notepad.
@@ -41,8 +42,8 @@ from catalyst.db.schema import LOCATION_COLUMN, key_column
 from catalyst.publish.collect import Dataset, Location, collect
 from catalyst.publish.collect import _label as label
 from catalyst.publish.figures import (
-    CLASSIFICATIONS, ECOLOGICAL, INTERVENTION_TYPES, INTERVENTION_WATERBODIES, RISK_NAMES, RIVER_TEXT, SCORING_ITEMS,
-    Figures,
+    CLASSIFICATIONS, ECOLOGICAL, FACTS, INTERVENTION_TYPES, INTERVENTION_WATERBODIES, RISK_NAMES, RIVER_TEXT,
+    SCORING_ITEMS, Figures, measured_text,
 )
 
 CHOSEN, UPSTREAM, DOWNSTREAM = "chosen", "upstream", "downstream"
@@ -51,8 +52,8 @@ POSTCODES = "postcodes"
 # tiles, land use, sewerage, obstacles and interventions. Any other table about catchments goes after them.
 ORDER = [
     "waterbody_figures",
-    CLASSIFICATIONS, "ea_scores", "ea_thresholds", "ea_rnags",
-    "sewage_overflow_pressure", "esme_risk_levels", "livestock_pressure",
+    CLASSIFICATIONS, FACTS, "ea_rnags",
+    "esme_indicators",
     "habitat_land_use", "livestock",
     "storm_overflows", "sewerage_improvements", "phosphate_sources", "phosphate_point_diffuse",
     "river_obstacles", INTERVENTION_WATERBODIES,
@@ -135,7 +136,10 @@ def write(conn: sa.Connection, schema: Schema, catchment_id: str, now: datetime.
         name=place.name if place else "", id=place.id if place else None,
         catchment_ids=[w.id for w in waterbodies if w.name is not None],
     ))
-    page = _Page(schema, data, Figures(data), waterbodies, place, _rivers(conn, schema, place))
+    # The ranking is among the whole location's waterbodies, so it's worked out from all of them.
+    whole = Figures(collect(conn, schema, place)) if place else None
+    ranks = {w.id: whole.ranking(w.id) for w in waterbodies} if whole else {}
+    page = _Page(schema, data, Figures(data), waterbodies, place, ranks, whole.ranked() if whole else None)
     text = page.write(now, _further_downstream(conn, schema, chosen.downstream_ids or []))
     return File(f"AI input - {_file_safe(page.chosen.called)} - {now:%Y-%m-%d}.txt", text)
 
@@ -147,7 +151,8 @@ class _Page:
     figures: Figures
     waterbodies: list[Waterbody]
     place: Any  # the chosen waterbody's row in Locations, or None
-    rivers: int | None  # rivers in the location, for "8 of 92"
+    ranks: dict[str, int | None]  # each waterbody's ranking in the location
+    ranked: int | None  # how many in the location are ranked, for "8 of 92"
 
     @property
     def chosen(self) -> Waterbody:
@@ -252,7 +257,13 @@ class _Page:
                     "cycle's), and the certainty of its latest status."
                 )
             parts += _info(dataset, "On the dashboard's \"i\" button")
-            parts.append(_columns([table.c[c.name] for c in self._shown(dataset)]))
+            if dataset.table == FACTS:
+                parts.append(
+                    "Here as the EA Data page shows them: a row for each measure, its value in each classification year "
+                    "(the average or median of that year's facts) with its status in brackets, and its thresholds."
+                )
+            else:
+                parts.append(_columns([table.c[c.name] for c in self._shown(dataset)]))
         return [part for part in parts if part]
 
     # --- Each waterbody ---------------------------------------------------------------------------
@@ -272,7 +283,7 @@ class _Page:
             "### Summary, as on the dashboard",
             self._summary(waterbody.id),
             "### Catchment details",
-            "\n".join(f"- {label(c)}: {_cell(catchment[c])}" for c in details if catchment.get(c) is not None),
+            "\n".join(f"- {label(c)}: {_cell(catchment[c])}" for c in [*details, "area_ha"] if catchment.get(c) is not None),
         ]
         for dataset in self._datasets():
             parts += [f"### {dataset.title}", self._rows(dataset, waterbody.id)]
@@ -286,13 +297,13 @@ class _Page:
         failing = ", ".join(figures.failing_elements(catchment_id)) or "none"
         reasons = "; ".join(figures.reasons(catchment_id)) or "none given"
         risks = "; ".join(f"{name}: {level or 'no figure'}" for name, level in figures.risks(catchment_id, list(RISK_NAMES)))
-        ranking = figures.ranking(catchment_id)
+        ranking = self.ranks.get(catchment_id)
         lines = [
             f"- Ecological status: {status}",
             f"- Failing elements ({max(ea_years)}): {failing}" if ea_years else "- Failing elements: no classification from the EA",
             f"- Reasons for not achieving good: {reasons}",
             f"- Risk levels: {risks}",
-            (f"- Ranking: {ranking}" + (f" of {self.rivers} rivers" if self.rivers else "")) if ranking else "- Ranking: none",
+            (f"- Ranking: {ranking}" + (f" of {self.ranked}" if self.ranked else "")) if ranking else "- Ranking: none",
         ]
         return "\n".join(lines)
 
@@ -302,6 +313,8 @@ class _Page:
             return "None."
         if dataset.table == CLASSIFICATIONS:
             return _classifications(rows)
+        if dataset.table == FACTS:
+            return self._measures(catchment_id)
         columns = self._shown(dataset)
         if dataset.table in SORT:
             rows = sorted(rows, key=lambda row: tuple((row[c] is None, row[c] or "") for c in SORT[dataset.table]))
@@ -311,6 +324,22 @@ class _Page:
             [[f"{row[c.name]} ({names[row[c.name]]})" if c.name == "intervention" and row[c.name] in names else row[c.name]
               for c in columns] for row in rows],
         )
+
+    def _measures(self, catchment_id: str) -> str:
+        """The EA Data page's measures, with their values each year (and status) and thresholds."""
+        scoring = self.figures.scoring(catchment_id)
+        measures = self.figures.measured(catchment_id)
+        rows = []
+        for row in scoring.rows:
+            if row.item not in measures:
+                continue
+            limits = row.thresholds or {}
+            cells = [f"{cell.text} ({cell.status})" if cell and cell.status and cell.text != cell.status else (cell.text if cell else None)
+                     for cell in (row.by_year.get(year) for year in scoring.years)]
+            rows.append([row.item, *cells, *(measured_text(limits.get(level)) or None for level in ("poor", "moderate", "good", "high"))])
+        if not rows:
+            return "None."
+        return _table(["Measure", *map(str, scoring.years), "Poor", "Moderate", "Good", "High"], rows)
 
     # --- Which tables and columns -------------------------------------------------------------------
 
@@ -346,16 +375,6 @@ def _location(conn: sa.Connection, schema: Schema, catchment_id: str) -> Any:
     return conn.execute(
         sa.select(table).where(table.c.catchment_ids.any(catchment_id)).order_by(table.c.id).limit(1)
     ).first()
-
-
-def _rivers(conn: sa.Connection, schema: Schema, place: Any) -> int | None:
-    """How many rivers the location has, as the dashboard counts them for its ranking (e.g. 68/92)."""
-    if place is None:
-        return None
-    table = schema.metadata.tables["catchments"]
-    return conn.scalar(sa.select(sa.func.count()).where(
-        table.c.id.in_(list(place.catchment_ids)), table.c.waterbody_type == "River"
-    )) or None
 
 
 def _further_downstream(conn: sa.Connection, schema: Schema, downstream: list[str]) -> list[str]:

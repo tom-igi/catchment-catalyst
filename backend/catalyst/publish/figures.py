@@ -1,18 +1,17 @@
 """What the dashboard works out from a location's data: each catchment's
-ecological status, the counts on the Overview, the EA scoring grid (with its
-values and thresholds), the failing elements and reasons, the phosphate
-sources, the storm overflow spills, the points on the small maps, the
-Catchment Dashboard's totals for the whole location or one of its
-operational catchments, and Intervention Management's summary totals and lists
+ecological status, the counts on the Overview, the EA scoring grid (its
+values, thresholds and statuses, from the EA's facts), the ranking, the Risk
+Levels tiles, the livestock ratings, the habitat shares, the failing elements
+and reasons, the phosphate sources, the storm overflow spills, the points on
+the small maps, the Catchment Dashboard's totals for the whole location or one
+of its operational catchments, and Intervention Management's summary and lists
 of waterbodies.
 
-Where each figure is worked out (README.md, "Where the figures are worked
-out"): anything that turns one file into each waterbody's figures (e.g. a
-density, a rating, a habitat's share) is worked out when the data comes in, by
-its source file or importer, and kept in its table. This works out only what
-needs more than one table, a whole location, or chooses what to show (e.g.
-the latest year, or the failing elements picked from the EA's
-classifications).
+Every figure is worked out here, when publishing (README.md, "Where the
+figures are worked out"). The data tables hold the data as it came, and the
+bands, factors and points the figures are worked out with are in the rules
+tables (catalyst.rules), so changing a rule changes the dashboard at the next
+publish, with no data to upload again.
 
 Like collect.py, this knows nothing about web pages. Each figure copes with its
 table not existing (it's simply empty), so the dashboard shows an empty panel
@@ -21,9 +20,15 @@ until the table is added.
 
 from __future__ import annotations
 
+import math
 import re
+import statistics
 from dataclasses import dataclass, field
+from decimal import ROUND_HALF_UP, Decimal
+from functools import cached_property
 from typing import Any
+
+from catalyst import rules as rules_tables
 
 from .collect import Location, slug
 
@@ -31,22 +36,18 @@ CLASSIFICATIONS = "ea_classifications"
 RNAGS = "ea_rnags"
 OVERFLOWS = "storm_overflows"
 OBSTACLES = "river_obstacles"
-SCORES = "ea_scores"
-THRESHOLDS = "ea_thresholds"
+FACTS = "ea_facts"
 HABITAT = "habitat_land_use"
 RIVER_TEXT = "river_status_text"
 LIVESTOCK = "livestock"
-LIVESTOCK_PRESSURE = "livestock_pressure"
-OVERFLOW_PRESSURE = "sewage_overflow_pressure"
-ESME_RISKS = "esme_risk_levels"
+ESME = "esme_indicators"
 PHOSPHATE = "phosphate_sources"
 PHOSPHATE_SPLIT = "phosphate_point_diffuse"
 IMPROVEMENTS = "sewerage_improvements"
-WATERBODY_FIGURES = "waterbody_figures"  # the Waterbody Lookup's: ranking, 2025 class, river information, farms and sewerage properties
+WATERBODY_FIGURES = "waterbody_figures"  # the Waterbody Lookup's: 2025 class, river system, farms and sewerage properties
 LOCATION_TEXT = "location_text"
 INTERVENTION_TYPES = "intervention_types"
 INTERVENTION_WATERBODIES = "intervention_waterbodies"
-UNIT_COSTS = "intervention_unit_costs"
 OVERFLOW_YEARS = 5  # years of storm overflow spills shown
 ECOLOGICAL = "Ecological"  # the classification item the maps are coloured by
 CLASSIFICATION_YEARS = 3  # years shown in the "EA Ecological Classification" panel
@@ -76,27 +77,15 @@ SCORING_ITEMS = [
     "Specific pollutants",
     "Chemical",
 ]
-# The measured values (in EA Scores, with their thresholds in EA Thresholds)
-# shown with each classification item, as on the original dashboard. An item
-# with one measure shows it in its own row (e.g. "Fish (EQR)" instead of
-# "Fish"); one with several keeps its row of statuses, with a row for each
-# measure below it. Measures not listed here go at the bottom.
-MEASURES = {
-    "Fish": ["Fish (EQR)"],
-    "Invertebrates": ["Inverts NTAXA (EQR)", "Inverts ASPT (EQR)"],
-    "Macrophytes Sub Element": ["Macrophytes Sub Element (EQR)"],
-    "Phytobenthos Sub Element": ["Phytobenthos Sub Element (EQR)"],
-    "Ammonia (Phys-Chem)": ["Ammonia (mg/l)"],
-    "Dissolved oxygen": ["Dissolved Oxygen (%)"],
-    "Phosphate": ["Phosphate (mg/l)"],
-    "Temperature": ["Temperature (C)"],
-    "pH": ["pH Lower", "pH Upper"],
-}
+# The measured values shown with each classification item are in EA Measures (catalyst.rules), each with its
+# item: an item with one measure shows it in its own row (e.g. "Fish (EQR)" instead of "Fish"); one with several
+# keeps its row of statuses, with a row for each measure below it. Measures of an item not listed above go at the
+# bottom.
 # Best first. Statuses not listed are counted after these.
 STATUS_ORDER = ["High", "Good", "Moderate", "Poor", "Bad"]
 
-# The Risk Levels tiles: each tile's name, and the table and column its level is in (the table of the
-# source file or importer it's worked out from).
+# The Risk Levels tiles, by the name the templates ask for them by: each tile's name on the dashboard, which is
+# also its rule's name in Rating Bands (or its applies_to under ESME in Rating Values).
 RISK_NAMES = {
     "untreated_sewage": "Untreated Sewage",
     "sewage_private": "Sewage (Private)",
@@ -107,12 +96,17 @@ RISK_NAMES = {
     "overheating": "Overheating",
     "running_dry": "Running Dry",
 }
-RISK_COLUMNS = {
-    "untreated_sewage": (OVERFLOW_PRESSURE, "pressure"),
-    "sewage_private": (WATERBODY_FIGURES, "private_sewerage_rating"),
-    "livestock": (LIVESTOCK_PRESSURE, "pressure"),
-    **{name: (ESME_RISKS, name) for name in ["runoff", "modification", "invasive_species", "overheating", "running_dry"]},
+# The five tiles from ESME's indicators: each tile's column in ESME Indicators.
+ESME_COLUMNS = {
+    "modification": "habitat_quality",
+    "runoff": "runoff_and_infiltration",
+    "running_dry": "abstraction_sustainability",
+    "invasive_species": "invasive_species_found",
+    "overheating": "river_shade",
 }
+ESME_RULE = "ESME"  # their rule in Rating Values
+LIVESTOCK_DENSITY = "Livestock density"  # rules in Rating Bands that aren't a tile's
+HABITAT_COVERAGE = "Habitat coverage"
 # The Sewerage Data page's Source of Phosphate groups, in order.
 DISCHARGES = ["Continuous", "Diffuse"]
 
@@ -212,9 +206,20 @@ class Scoring:
     rows: list[ScoringRow]
 
 
+@dataclass
+class Measured:
+    """One of EA Measures' measures for a catchment, worked out from its EA Facts."""
+    values: dict[int, float]  # year -> its value, as worked out (not rounded)
+    shown: dict[int, float]  # year -> as the EA Data page shows it (rounded, halves up)
+    statuses: dict[int, str]  # year -> its status, from its value (before rounding) and thresholds
+    thresholds: dict[str, float | None] | None  # high, good, moderate, poor; None if it has none
+
+
 class Figures:
     def __init__(self, location: Location):
         self.location = location
+        self.rules = location.rules
+        self._measured: dict[str, dict[str, Measured]] = {}  # catchment ID -> its measures, as worked out
         # Catchment ID -> (item, year) -> its classification. Where a year was
         # classified in more than one cycle, the latest cycle's is kept.
         self.results: dict[str, dict[tuple[str, int], dict[str, Any]]] = {}
@@ -267,16 +272,52 @@ class Figures:
     def rivers(self) -> int:
         return sum(1 for c in self.location.catchments if c["waterbody_type"] == "River")
 
-    def scoring(self, catchment_id: str) -> Scoring:
-        """The EA Data page's grid: the EA's statuses for each item, with the measured values and thresholds where there are any."""
-        scores = self.location.dataset(SCORES)
-        everywhere = [row for rows in (scores.rows.values() if scores else []) for row in rows]
-        years = sorted(
-            {year for results in self.results.values() for _, year in results} | {row["year"] for row in everywhere}
-            | set(self.years),  # with a year only Ecological Classes has (2025)
-            reverse=True,
+    def scoring_years(self) -> list[int]:
+        """The EA Data page's years, newest first: the latest classification years (with a year only the Waterbody
+        Lookup has, 2025). Facts from other years aren't shown, as on the original."""
+        return sorted(
+            {year for results in self.results.values() for _, year in results} | set(self.years), reverse=True,
         )[:SCORING_YEARS]
 
+    def measured(self, catchment_id: str) -> dict[str, Measured]:
+        """Each of EA Measures' measures that the catchment has facts for, by name: its value each year (the average
+        or median of its facts), its thresholds (typed in, or the EA's boundaries in the latest year that has them,
+        the largest if several) and its statuses. A measure with typed-in thresholds is there without facts of its
+        own (with its thresholds), but only for a catchment in the EA's file, one with some facts."""
+        if catchment_id not in self._measured:
+            facts = self.location.dataset(FACTS)
+            rows = facts.rows_for(catchment_id) if facts else []
+            found = {}
+            for measure in self.rules.measures if rows else []:
+                by_year: dict[int, list[float]] = {}
+                bounds: dict[str, dict[int, list[float]]] = {}
+                for row in rows:
+                    if rules_tables.picks(measure, row):
+                        by_year.setdefault(row["year"], []).append(row["value"])
+                    elif (level := rules_tables.boundary_level(measure, row)) is not None:
+                        bounds.setdefault(level, {}).setdefault(row["year"], []).append(row["value"])
+                thresholds = rules_tables.fixed_thresholds(measure)
+                if thresholds is None and bounds:
+                    thresholds = {level: max(bounds[level][max(bounds[level])]) if level in bounds else None
+                                  for level in rules_tables.LEVELS}
+                if not by_year and thresholds is None:
+                    continue
+                combine = statistics.fmean if measure["combined_by"] == "average" else statistics.median
+                values = {year: combine(found_values) for year, found_values in by_year.items()}
+                complete = thresholds is not None and all(thresholds.get(level) is not None for level in rules_tables.LEVELS)
+                found[measure["measure"]] = Measured(
+                    values=values,
+                    shown={year: rounded(value, measure["decimals"]) for year, value in values.items()},
+                    statuses={year: _status(measure["status_rule"], value, thresholds) for year, value in values.items()}
+                    if complete else {},
+                    thresholds=thresholds,
+                )
+            self._measured[catchment_id] = found
+        return self._measured[catchment_id]
+
+    def scoring(self, catchment_id: str) -> Scoring:
+        """The EA Data page's grid: the EA's statuses for each item, with the measured values and thresholds where there are any."""
+        years = self.scoring_years()
         statuses: dict[str, dict[int, str]] = {}  # item -> year -> the EA's status
         for (item, year), row in self.results.get(catchment_id, {}).items():
             if item in SCORING_ITEMS and year in years:
@@ -285,38 +326,37 @@ class Figures:
         ecological = {year: status for year, status in self.ecological.get(catchment_id, {}).items() if year in years}
         if ecological:
             statuses[ECOLOGICAL] = ecological
-        values: dict[str, dict[int, dict[str, Any]]] = {}  # measure -> year -> its row in EA Scores
-        for row in scores.rows_for(catchment_id) if scores else []:
-            if row["year"] in years and (row["value"] is not None or row["status"]):
-                values.setdefault(row["measure"], {})[row["year"]] = row
-        thresholds = self.location.dataset(THRESHOLDS)
-        limits = {row["measure"]: row for row in (thresholds.rows_for(catchment_id) if thresholds else [])}
+        measured = self.measured(catchment_id)
 
-        def measure_row(measure: str, item_statuses: dict[int, str], prefer_item: bool) -> ScoringRow:
+        def measure_row(name: str, item_statuses: dict[int, str], prefer_item: bool) -> ScoringRow:
+            found = measured[name]
             cells = {}
-            for year in set(values.get(measure, {})) | (set(item_statuses) if prefer_item else set()):
-                row = values.get(measure, {}).get(year)
-                own = row["status"] if row else None
+            for year in {y for y in found.shown if y in years} | (set(item_statuses) if prefer_item else set()):
+                own = found.statuses.get(year)
                 status = (item_statuses.get(year) or own) if prefer_item else (own or item_statuses.get(year))
-                text = measured(row["value"]) if row and row["value"] is not None else (status or "")
+                text = measured_text(found.shown[year]) if year in found.shown else (status or "")
                 cells[year] = Cell(text, status)
-            return ScoringRow(measure, cells, limits.get(measure))
+            return ScoringRow(name, cells, found.thresholds)
+
+        def item_measures(item: str) -> list[str]:
+            return [m["measure"] for m in self.rules.measures if rules_tables.key(m["class_item"]) == rules_tables.key(item)]
 
         rows: list[ScoringRow] = []
         placed: set[str] = set()
         for item in SCORING_ITEMS:
             item_statuses = statuses.get(item, {})
-            measures = [m for m in MEASURES.get(item, []) if m in values or m in limits]
-            placed.update(measures)
-            if len(MEASURES.get(item, [])) == 1 and measures:
+            configured = item_measures(item)
+            here = [m for m in configured if m in measured]
+            placed.update(configured)
+            if len(configured) == 1 and here:
                 # One measure: its values in the item's row, coloured by the EA's status, as on the original.
-                rows.append(measure_row(measures[0], item_statuses, prefer_item=True))
+                rows.append(measure_row(here[0], item_statuses, prefer_item=True))
                 continue
             if item_statuses:
                 rows.append(ScoringRow(item, {year: Cell(status, status) for year, status in item_statuses.items()}))
-            rows.extend(measure_row(m, item_statuses, prefer_item=False) for m in measures)
-        for measure in sorted((set(values) | set(limits)) - placed, key=str.lower):
-            rows.append(measure_row(measure, {}, prefer_item=False))
+            rows.extend(measure_row(m, item_statuses, prefer_item=False) for m in here)
+        for name in sorted(set(measured) - placed, key=str.lower):
+            rows.append(measure_row(name, {}, prefer_item=False))
         return Scoring(years, rows)
 
     def failing_elements(self, catchment_id: str) -> list[str]:
@@ -350,31 +390,22 @@ class Figures:
         return sorted(found, key=str.lower)
 
     def river_info(self, catchment: dict[str, Any]) -> dict[str, Any]:
-        """The River Information box: from the Waterbody Lookup where it has the catchment, as on the original,
-        otherwise the EA's. The rivers up and downstream are (text, catchment ID to link to, or None)."""
-        row = self._one(WATERBODY_FIGURES, catchment["id"])
-        if row:
-            return {
-                "area_ha": row["catchment_area_ha"], "length_km": row["river_length_km"], "river_system": row["river_system"],
-                "upstream": self._named_rivers(row["upstream_rivers"]), "downstream": self._named_rivers(row["downstream_rivers"]),
-            }
+        """The River Information box: the EA's area, river length and rivers up and downstream, and the Waterbody
+        Lookup's river system. The rivers are (text, catchment ID to link to, or None)."""
         return {
-            "area_ha": catchment["area_ha"], "length_km": catchment["river_length_km"], "river_system": None,
-            "upstream": self._river_ids(catchment["upstream_ids"]), "downstream": self._river_ids(catchment["downstream_ids"]),
+            "area_ha": catchment.get("area_ha"), "length_km": catchment["river_length_km"],
+            "river_system": self._one(WATERBODY_FIGURES, catchment["id"]).get("river_system"),
+            "upstream": self._river_ids(catchment["upstream_ids"], catchment.get("neighbour_names")),
+            "downstream": self._river_ids(catchment["downstream_ids"], catchment.get("neighbour_names")),
         }
 
-    def _named_rivers(self, text: str | None) -> list[tuple[str, str | None]]:
-        """Rivers typed as names separated by commas, each linked if it's one of the location's catchments."""
-        here = {" ".join(c["name"].split()).casefold(): c["id"] for c in self.location.catchments if c["name"]}
-        names = [name.strip() for name in (text or "").split(",") if name.strip()]
-        return [(name, here.get(" ".join(name.split()).casefold())) for name in names]
-
-    def _river_ids(self, ids: list[str] | None) -> list[tuple[str, str | None]]:
-        """Rivers by the EA's IDs: linked if one of the location's catchments, named if known."""
+    def _river_ids(self, ids: list[str] | None, outside: dict[str, str] | None = None) -> list[tuple[str, str | None]]:
+        """Rivers by the EA's IDs: linked if one of the location's catchments, and named from the catchments table, or
+        for one that isn't imported (e.g. an estuary), as the EA's page names it (`outside`), or else by its ID."""
         here = self.location.catchment_ids()
-        names = self.location.names
+        names = {**(outside or {}), **self.location.names}
         return [
-            (names[i], i) if i in here else (f"{names[i]} ({i})" if i in names else i, None)
+            (names[i], i) if i in here else (names.get(i, i), None)
             for i in ids or []
         ]
 
@@ -437,11 +468,18 @@ class Figures:
         ]
 
     def habitat(self, catchment: dict[str, Any]) -> list[dict[str, Any]]:
-        """The catchment's habitat rows, each with its share of the catchment's habitat areas (%), as worked out on upload."""
+        """The catchment's habitats: each one's area in hectares, its share of all the catchment's habitat areas added
+        up (%, so the five make 100%, as the original's Habitat % of Catchment did: not of the catchment's own area),
+        and its relative coverage from that share, with Rating Bands' Habitat coverage (none for a habitat without
+        bands)."""
         habitat = self.location.dataset(HABITAT)
-        if not habitat:
-            return []
-        return [{**row, "share": row["percent_of_catchment"]} for row in habitat.rows_for(catchment["id"])]
+        rows = [{**row, "area_ha": row["area_m2"] / 10_000} for row in (habitat.rows_for(catchment["id"]) if habitat else [])]
+        total = math.fsum(row["area_ha"] for row in rows)
+        for row in rows:
+            row["share"] = 100 * row["area_ha"] / total if total else None
+            row["relative_coverage"] = (self.rules.band(HABITAT_COVERAGE, row["habitat"], row["share"])
+                                        if self.rules.has_band(HABITAT_COVERAGE, row["habitat"]) else None)
+        return rows
 
     # -------------------------------------------------------------------------
     #  The hand-written analysis (River Status page)
@@ -451,16 +489,130 @@ class Figures:
         """The catchment's row in River Status Text, or an empty one."""
         return self._one(RIVER_TEXT, catchment_id)
 
+    # -------------------------------------------------------------------------
+    #  The Catchment Ranking (the North Devon Biosphere's method, with Ranking Points and EA Measures)
+    # -------------------------------------------------------------------------
+
     def ranking(self, catchment_id: str) -> int | None:
-        return self._one(WATERBODY_FIGURES, catchment_id).get("ranking")
+        """The catchment's place among the location's catchments by their ranking score, highest first (two with the
+        same score share a place, and the next is left out: 1, 2, 2, 4). None if it has no score."""
+        return self._ranks.get(catchment_id)
+
+    def ranked(self) -> int:
+        """How many of the location's catchments are ranked (the 92 in "Catchment Ranking: 68/92")."""
+        return len(self._ranks)
+
+    @cached_property
+    def _ranks(self) -> dict[str, int]:
+        scores = {c["id"]: score for c in self.location.catchments if (score := self.ranking_score(c["id"])) is not None}
+        return {catchment_id: 1 + sum(other > score for other in scores.values()) for catchment_id, score in scores.items()}
+
+    def ranking_score(self, catchment_id: str) -> float | None:
+        """The points for its latest ecological status (Ranking Points), plus the average of its parameters' scores
+        (`ranking_parameters`), those it has. None if its status has no points, or it has no parameter."""
+        points = self.rules.ranking_points(ECOLOGICAL, self.status(catchment_id))
+        known = [score for score in self.ranking_parameters(catchment_id).values() if score is not None]
+        if points is None or not known:
+            return None
+        return points + statistics.fmean(known)
+
+    def ranking_parameters(self, catchment_id: str) -> dict[str, float | None]:
+        """Each of the ranking's parameters' scores for the catchment, from 0 to 1 (None where it has none):
+
+        - each of EA Measures' ranking groups (e.g. Invertebrates): the average of its measures' scores, each from
+          the measure's latest value as the EA Data page shows it (rounded), on a scale through its thresholds
+          (`standardised`). (The Biosphere's workbook used the values before rounding, but for Phosphate's: this
+          is closer to its ranking, and is what the public sees.)
+        - each of Ranking Points' items but Ecological (e.g. Hydrological Regime): the points for its latest status
+          on the EA Data page (the EA's, or where the EA hasn't classified the item that year, the worst of its
+          measures' statuses, as for pH in 2025)
+        """
+        years = self.scoring_years()
+        measured = self.measured(catchment_id)
+        groups: dict[str, list[float]] = {}
+        for measure in self.rules.measures:
+            group = measure.get("ranking_group")
+            if not group:
+                continue
+            scores = groups.setdefault(group, [])
+            found = measured.get(measure["measure"])
+            latest = max((y for y in (found.shown if found else {}) if y in years), default=None)
+            if latest is None or found.thresholds is None:
+                continue
+            score = standardised(found.shown[latest], found.thresholds, measure["ranking_worst"], measure["ranking_best"])
+            if score is not None:
+                scores.append(score)
+        parameters = {group: statistics.fmean(scores) if scores else None for group, scores in groups.items()}
+        for item in self.rules.points:
+            if item == rules_tables.key(ECOLOGICAL):
+                continue
+            name = next((i for i in SCORING_ITEMS if rules_tables.key(i) == item), item)
+            status = self._latest_status(catchment_id, name, years)
+            parameters[name] = self.rules.ranking_points(name, status)
+        return parameters
+
+    def _latest_status(self, catchment_id: str, item: str, years: list[int]) -> str | None:
+        """The item's status in the latest of these years that has one: the EA's, or the worst of its measures'."""
+        the_eas = {year: row["status"] for (found, year), row in self.results.get(catchment_id, {}).items()
+                   if rules_tables.key(found) == rules_tables.key(item) and year in years}
+        worst: dict[int, str] = {}
+        measured = self.measured(catchment_id)
+        for measure in self.rules.measures:
+            if rules_tables.key(measure["class_item"]) == rules_tables.key(item) and measure["measure"] in measured:
+                for year, status in measured[measure["measure"]].statuses.items():
+                    if year in years:
+                        worst[year] = max(worst.get(year, status), status, key=lambda s: _rank(s, STATUS_ORDER))
+        by_year = {**worst, **the_eas}
+        return by_year[max(by_year)] if by_year else None
+
+    # -------------------------------------------------------------------------
+    #  Risk Levels
+    # -------------------------------------------------------------------------
 
     def risks(self, catchment_id: str, tiles: list[str]) -> list[tuple[str, str | None]]:
-        """The Risk Levels tiles: (name, level) for each of the tiles, in that order."""
+        """The Risk Levels tiles: (name, level) for each of the tiles, in that order. None where there's no figure,
+        or the rules don't give it a level."""
+        catchment = next((c for c in self.location.catchments if c["id"] == catchment_id), {"id": catchment_id})
         levels = []
         for tile in tiles:
-            table, column = RISK_COLUMNS[tile]
-            levels.append((RISK_NAMES[tile], self._one(table, catchment_id).get(column)))
+            name = RISK_NAMES[tile]
+            if tile in ESME_COLUMNS:
+                level = self.rules.level(ESME_RULE, name, self._one(ESME, catchment_id).get(ESME_COLUMNS[tile]))
+            elif tile == "untreated_sewage":
+                level = self.rules.band(name, None, self.spill_hours(catchment_id))
+            elif tile == "sewage_private":
+                level = self.rules.band(name, None, self.properties(catchment)["private_per_ha"])
+            else:
+                load = self.livestock_load(catchment_id)
+                level = self.rules.band(name, None, load["total"] if load else None)
+            levels.append((name, level))
         return levels
+
+    def spill_hours(self, catchment_id: str) -> float | None:
+        """The hours all the catchment's storm overflows spilled in the latest year of the location's returns (the
+        Untreated Sewage tile). As on the original, a catchment with no overflows that year has 0 hours, and an
+        overflow with no figure adds nothing. None if the location has no returns."""
+        overflows = self.location.dataset(OVERFLOWS)
+        everywhere = [row for rows in (overflows.rows.values() if overflows else []) for row in rows]
+        if not everywhere:
+            return None
+        year = max(row["year"] for row in everywhere)
+        return math.fsum(row["spill_hours"] for row in overflows.rows_for(catchment_id)
+                         if row["year"] == year and row["spill_hours"] is not None)
+
+    def livestock_load(self, catchment_id: str) -> dict[str, float] | None:
+        """The nitrogen and phosphate the catchment's livestock give, in kg a year per km²: each kind's density times
+        its Livestock Factors, added up (the Livestock tile). None if it has no livestock figures."""
+        dataset = self.location.dataset(LIVESTOCK)
+        rows = dataset.rows_for(catchment_id) if dataset else []
+        factors = {rules_tables.key(name): row for name, row in self.rules.livestock_factors.items()}
+        used = [(row["density"] or 0.0, factors[rules_tables.key(row["livestock"])]) for row in rows
+                if rules_tables.key(row["livestock"]) in factors]
+        if not used:
+            return None
+        nitrogen = math.fsum(density * factor["nitrogen_kg"] for density, factor in used)
+        phosphate = math.fsum(density * factor["phosphate_kg"] for density, factor in used)
+        return {"nitrogen": nitrogen, "phosphate": phosphate, "total": nitrogen + phosphate}
 
     def interventions(self, catchment_id: str) -> list[tuple[str, list[dict[str, Any]]]]:
         """The River Status page's interventions: the catchment's rows in Intervention Waterbodies, each with its
@@ -483,9 +635,12 @@ class Figures:
         return self._one(WATERBODY_FIGURES, catchment_id).get("number_of_farms")
 
     def livestock(self, catchment: dict[str, Any]) -> list[dict[str, Any]]:
-        """The catchment's livestock: number (or its note, e.g. Less than 5), density per km² (100 ha) and rating."""
+        """The catchment's livestock: number (or its note, e.g. Less than 5), density per km² (100 ha), and its
+        density rating, with Rating Bands' Livestock density for its kind."""
         dataset = self.location.dataset(LIVESTOCK)
-        return dataset.rows_for(catchment["id"]) if dataset else []
+        return [{**row, "density_rating": self.rules.band(LIVESTOCK_DENSITY, row["livestock"], row["density"])
+                 if self.rules.has_band(LIVESTOCK_DENSITY, row["livestock"]) else None}
+                for row in (dataset.rows_for(catchment["id"]) if dataset else [])]
 
     def phosphate(self, catchment_id: str) -> tuple[list[int], list[tuple[str, dict[int, float]]]]:
         """The years, and each source's share of the phosphate in each year (%), by source."""
@@ -507,17 +662,28 @@ class Figures:
         return years, sorted(groups.items(), key=lambda group: _rank(group[0], DISCHARGES))
 
     def properties(self, catchment: dict[str, Any]) -> dict[str, Any]:
-        """Properties on public and private sewerage, and private sewerage per hectare of the catchment."""
+        """Properties on public and private sewerage, and private sewerage per hectare of the catchment (its area from
+        its boundary, as the EA works it out). The last is the Sewage (Private) tile."""
         row = self._one(WATERBODY_FIGURES, catchment["id"])
+        private, area = row.get("private_sewerage_properties"), catchment.get("area_ha")
         return {
             "public": row.get("public_sewerage_properties"),
-            "private": row.get("private_sewerage_properties"),
-            "private_per_ha": row.get("private_sewerage_per_ha"),
+            "private": private,
+            "private_per_ha": private / area if private is not None and area else None,
         }
 
     def improvements(self, catchment_id: str) -> list[dict[str, Any]]:
+        """The catchment's planned storm overflow improvements, each named by its site, or where a site has several
+        overflows into the waterbody, its site and Water UK's ID, e.g. OKEHAMPTON STW (SWW0562). By name."""
         dataset = self.location.dataset(IMPROVEMENTS)
-        return sorted(dataset.rows_for(catchment_id) if dataset else [], key=lambda row: row["site_name"].lower())
+        rows = dataset.rows_for(catchment_id) if dataset else []
+        sites: dict[str, int] = {}
+        for row in rows:
+            site = row["site_name"] or row["unique_id"]
+            sites[site] = sites.get(site, 0) + 1
+        named = [{**row, "site_name": site if sites[site] == 1 else f"{site} ({row['unique_id']})"}
+                 for row in rows for site in [row["site_name"] or row["unique_id"]]]
+        return sorted(named, key=lambda row: row["site_name"].lower())
 
     def company(self) -> str | None:
         """The water company, if the location's storm overflows all belong to one."""
@@ -603,7 +769,7 @@ class Figures:
         totals: dict[str, float] = {}
         for i in covered:
             for row in habitat.rows_for(i):
-                totals[row["habitat"]] = totals.get(row["habitat"], 0) + row["area_ha"]
+                totals[row["habitat"]] = totals.get(row["habitat"], 0) + row["area_m2"] / 10_000
         whole = sum(totals.values())
         rows = [{"habitat": name, "area_ha": area, "share": 100 * area / whole if whole else None} for name, area in totals.items()]
         return sorted(rows, key=lambda row: row["habitat"].lower()), Total(whole or None, len(covered), len(ids))
@@ -613,12 +779,20 @@ class Figures:
     # -------------------------------------------------------------------------
 
     def intervention_types(self) -> list[dict[str, Any]]:
-        """The location's types of intervention, by number."""
-        return self._numbered(INTERVENTION_TYPES)
+        """The location's types of intervention, by number, each with the summary's No. of RWBs (its rows in
+        Intervention Waterbodies) and Estimated Cost (theirs added up; None if none has a cost)."""
+        dataset = self.location.dataset(INTERVENTION_WATERBODIES)
+        everywhere = [row for rows in (dataset.rows.values() if dataset else []) for row in rows]
+        types = []
+        for row in self._numbered(INTERVENTION_TYPES):
+            mine = [r for r in everywhere if r["intervention"] == row["number"]]
+            costs = [r["estimated_cost"] for r in mine if r["estimated_cost"] is not None]
+            types.append({**row, "summary_rwbs": len(mine), "summary_cost": math.fsum(costs) if costs else None})
+        return types
 
     def unit_costs(self) -> list[dict[str, Any]]:
-        """The cost of each type of intervention, by number."""
-        return self._numbered(UNIT_COSTS)
+        """The types of intervention with a typical cost (Unit Cost of Interventions), by number."""
+        return [row for row in self._numbered(INTERVENTION_TYPES) if row["typical_cost"]]
 
     def intervention_summary(self) -> list[SummaryPart]:
         """The summary table's parts (e.g. Priority interventions), in the order of their lowest numbers."""
@@ -659,7 +833,39 @@ class Figures:
         return rows[0] if rows else {}
 
 
-def measured(value: float | None) -> str:
+def standardised(value: float, thresholds: dict[str, float | None], worst: float | None, best: float | None) -> float | None:
+    """A measure's value on a scale from 0 to 1 for the ranking, as the Biosphere's EA Standardised Scoring workbook
+    did: 0 at `worst`, 0.2 at its Poor threshold, 0.4 at Moderate, 0.6 at Good, 0.8 at High and 1 at `best`, in
+    straight lines between (lower is better where `best` is below `worst`). Beyond either end it's 0 or 1. None if it
+    has no scale."""
+    if worst is None or best is None or worst == best or any(thresholds.get(level) is None for level in rules_tables.LEVELS):
+        return None
+    points = [(worst, 0.0), (thresholds["poor"], 0.2), (thresholds["moderate"], 0.4), (thresholds["good"], 0.6),
+              (thresholds["high"], 0.8), (best, 1.0)]
+    sign = 1 if best > worst else -1
+    for (low, low_score), (high, high_score) in reversed(list(zip(points, points[1:]))):
+        if sign * value > sign * low:  # above the line's bottom (below it, if lower is better)
+            score = high_score if high == low else low_score + 0.2 * (value - low) / (high - low)
+            return min(1.0, max(0.0, score))
+    return 0.0
+
+
+def rounded(value: float, decimals: int) -> float:
+    """Rounded with halves up, as Excel and Power BI show it (0.0465 is 0.047)."""
+    return float(Decimal(repr(value)).quantize(Decimal(1).scaleb(-decimals), rounding=ROUND_HALF_UP))
+
+
+def _status(rule: str, value: float, thresholds: dict[str, float]) -> str:
+    """A value's status from its thresholds (EA Measures' status_rule): High if it's above (or at, or below) the High
+    threshold, and so on, Bad if it's none of them."""
+    for level in rules_tables.LEVELS:
+        limit = thresholds[level]
+        if (rule == "at or above" and value >= limit) or (rule == "above" and value > limit) or (rule == "below" and value < limit):
+            return level.capitalize()
+    return "Bad"
+
+
+def measured_text(value: float | None) -> str:
     """A measured value or threshold as on the original's EA Data page: at least 2 decimal places (0.36, 89.69,
     100.00), more if given (0.057)."""
     if value is None:

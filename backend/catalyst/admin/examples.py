@@ -1,15 +1,16 @@
-"""A worked example of each table's transformation, for the admin page.
+"""Real data for each table's "What goes where", on the admin page.
 
-Each table's Transformation panel shows real data going through it: a few rows
-coming in (as they are in the file), each step done to one waterbody's, and
-the same rows going out (as they are in the table).
+Where a table's data comes from (its box on the left of the diagram) shows what
+goes where on the way in: each of the file's columns and the table's column it
+goes into, with one waterbody's values, then a few rows of the file (as they
+are in it) and the same rows in the table.
 
 A source file's and an Excel table's are made from the file when it's
 uploaded, and kept with its upload (the uploads table's `examples` column), so
 the page shows its last approved file's. The waterbody is the one with the
-most figures, in every table the file fills. A step shows its inputs' values,
-then its columns', unless its input's code says it in words (Step.example), as
-when it's an average of many rows.
+most figures, in every table the file fills. Each of the source file's steps
+(a row of what goes where) has its file columns' values, then its table
+columns'.
 
 They're kept by each step's words, so if a formula's words change, the page
 makes them again from the file (`make`). A downloaded table's example is
@@ -63,15 +64,14 @@ def for_input(conn: sa.Connection, schema: Schema, source: inputs.Input, result:
     ))
     catchments = schema.metadata.tables["catchments"]
     name = conn.scalar(sa.select(catchments.c.name).where(catchments.c.id == example)) or example
-    tables = {table: [r.values for r in rows] for table, rows in by_catchment[example].items()}
     return {
-        table: _input_table(source, table, rows, result.rows, example, name, tables)
+        table: _input_table(source, table, rows, result.rows, example, name)
         for table, rows in result.tables.items()
     }
 
 
 def _input_table(source: inputs.Input, table: str, out: list[FileRow], file_rows: list[inputs.SourceRow],
-                 example: str, name: str, tables: dict[str, list[dict]]) -> dict:
+                 example: str, name: str) -> dict:
     sheet = source.table_sheet(table)
     on_sheet = [r for r in file_rows if not r.sheet or r.sheet == sheet]
     mine = [r for r in out if r.values["catchment_id"] == example]
@@ -81,17 +81,10 @@ def _input_table(source: inputs.Input, table: str, out: list[FileRow], file_rows
     headings = source.file_columns(table)
     columns = list(out[0].values) if out else []
 
-    own = inputs.Example([r for r in on_sheet if r.catchment_id == example], [r.values for r in mine], tables)
     first = mine[0] if mine else None
     first_in = by_line.get(first.line) if first else None
-    steps = {}
-    for step in source.table_steps(table):
-        if step.example is not None:
-            steps[step.text] = step.example(own)
-        elif first is not None:
-            steps[step.text] = _step(step, first.values, first_in)
-        else:
-            steps[step.text] = None
+    steps = {step.text: _step(step, first.values, first_in) if first is not None else None
+             for step in source.table_steps(table)}
     return {
         "waterbody": name,
         "in": {

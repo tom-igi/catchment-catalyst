@@ -6,15 +6,13 @@
     /admin#<table>                    the diagram with a table's details open
     /admin#upload-<table or input>    ...or with an Excel table's or a source file's upload open
     /admin/tables/<table>/download    any table as an Excel file
-    /admin/tables/<table>/example     the real data shown in its Transformation panel, as JSON (see examples.py)
+    /admin/tables/<table>/example     the real data in its What goes where, as JSON (see examples.py)
     /admin/tables/<table>/upload      upload an edited copy (Excel tables only)
     /admin/inputs/<input>/upload      upload a source file as it came (see catalyst.importers.inputs)
     /admin/uploads/<id>               preview what an upload will change; approve or cancel
     /admin/publish                    publish the dashboards (the Publish button at the top of /admin)
     /admin/ai-input?catchment=<ID>    a waterbody's data, and its neighbours' up and downstream, as a text file
                                       for an AI to write its River Status Text from (see ai_input.py)
-    /admin/screenshots                numbered screenshots of the dashboards: each part's table, by its
-                                      number in the diagram (taken by screenshots/take.mjs)
 
 Every page needs a login. Every table can be downloaded. Two kinds can be
 uploaded: tables marked `filled_by: excel` in schema.yaml, as an edited copy of
@@ -29,8 +27,6 @@ from __future__ import annotations
 
 import datetime
 import hashlib
-import json
-import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated, Any
@@ -39,7 +35,7 @@ from zoneinfo import ZoneInfo
 
 import sqlalchemy as sa
 from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from geoalchemy2 import Geometry
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -60,8 +56,6 @@ PROBLEMS_SHOWN = 50
 RECENT_UPLOADS = 10  # per table
 LOGIN_HOURS = 12
 UK = ZoneInfo("Europe/London")
-SCREENSHOTS_DIR = Path(__file__).with_name("screenshots")  # the numbered screenshots, and screenshots.json
-SCREENSHOT_NAME = re.compile(r"[\w-]+\.webp")
 
 router = APIRouter(prefix="/admin")
 
@@ -73,7 +67,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.schema = load_schema()
     app.state.engine = sa.create_engine(settings.database_url, pool_pre_ping=True)
     app.state.templates = _templates()
-    app.state.screenshots_dir = SCREENSHOTS_DIR
     app.state.attempts = passwords.Attempts()  # wrong passwords, so someone can't keep guessing
     app.add_middleware(
         SessionMiddleware,
@@ -204,39 +197,6 @@ def ai_input_download(request: Request, user: User, catchment: str = ""):
     )
 
 
-# --- The numbered screenshots of the dashboards --------------------------------------
-
-@router.get("/screenshots")
-def screenshots_page(request: Request, user: User):
-    """Each screenshot, with the number of each part's table on it (as on that table's box on the diagram)."""
-    try:
-        model = diagram.model(request.app.state.schema)
-    except ValueError as e:
-        raise HTTPException(500, f"The page couldn't be made: {e}") from e
-    return _render(request, "screenshots.html", **_screenshots(request.app.state.screenshots_dir, model))
-
-
-@router.get("/screenshots/{name}")
-def screenshot(request: Request, name: str, user: User):
-    path = request.app.state.screenshots_dir / name
-    if not SCREENSHOT_NAME.fullmatch(name) or not path.is_file():
-        raise HTTPException(404, "There's no screenshot with that name.")
-    return FileResponse(path, media_type="image/webp")
-
-
-def _screenshots(folder: Path, model: dict) -> dict:
-    """screenshots.json (written by screenshots/take.mjs), and any number on them that isn't its table's number any
-    more (diagram.yaml changed since they were taken)."""
-    try:
-        taken = json.loads((folder / "screenshots.json").read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return {"shots": [], "out_of_date": []}
-    numbers = {t["name"]: t["number"] for t in model["tables"]}
-    out_of_date = {n["number"] for shot in taken["shots"] for n in shot["numbers"] if numbers.get(n["table"]) != n["number"]}
-    shots = [{**shot, "id": shot["file"].rsplit(".", 1)[0]} for shot in taken["shots"]]
-    return {"shots": shots, "out_of_date": sorted(out_of_date)}
-
-
 def _publish_details(conn: sa.Connection, schema) -> dict:
     """What the Publish box says: when the dashboards were last published, and what's been approved since."""
     last = publish.last_publish(conn, schema)
@@ -350,7 +310,7 @@ def download(request: Request, table: AnyTable):
 
 @router.get("/tables/{table_name}/example")
 def table_example(request: Request, table: AnyTable):
-    """The real data in a source file's or Excel table's Transformation panel: from its last approved file, as kept
+    """The real data in a source file's or Excel table's What goes where: from its last approved file, as kept
     with its upload, or made from the file now if it wasn't kept (an upload before examples were) or the formulas'
     words have changed since."""
     state = request.app.state
@@ -566,7 +526,7 @@ class Changes:
     rows_in_file: int
     source_file: bool = False
     notes: list[str] = field(default_factory=list)
-    examples: dict[str, dict] = field(default_factory=dict)  # each table's, for its Transformation panel
+    examples: dict[str, dict] = field(default_factory=dict)  # each table's, for its What goes where
 
     @property
     def has_changes(self) -> bool:

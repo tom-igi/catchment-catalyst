@@ -18,10 +18,11 @@ backend/                     all Python code, built into one Docker image
   catalyst/db/schema.yaml    ← the database master file: every table and column
   catalyst/db/schema.py      reads and checks schema.yaml
   catalyst/db/sync.py        compares schema.yaml with the database and applies changes
-  catalyst/importers/api/    tables filled from outside sources (the EA's catchments, classifications, RNAGs,
-                             storm overflows and the Untreated Sewage risk; River Obstacles; Ordnance Survey's postcodes)
-  catalyst/importers/inputs/ tables worked out from a source file (one of the original Power BI dashboard's),
-                             uploaded as it came, with the original's formulas (one module per file)
+  catalyst/importers/api/    tables filled from outside sources (the EA's catchments, classifications, RNAGs and
+                             storm overflows; River Obstacles; Ordnance Survey's postcodes)
+  catalyst/importers/inputs/ tables filled from a source file (one of the original Power BI dashboard's),
+                             uploaded as it came, its data kept as it came (one module per file)
+  catalyst/rules.py          reads the rules tables (Rating Bands, EA Measures and so on) the figures are worked out with
   catalyst/importers/excel/  tables filled by Excel upload (one shared piece of code for all of them)
   catalyst/admin/            the admin page: a diagram of every table (diagram.py, diagram.yaml);
                              download any table; upload an Excel table, preview, approve; publish
@@ -46,18 +47,25 @@ docker compose run --rm test            # run the backend tests
 The admin page is at <http://localhost:8000/admin> (name `admin`, password `admin`), and the
 published dashboards at <http://localhost:8080>.
 
-The admin page is a diagram of every table: where its data comes from and how they join up.
-Click a table to see its columns and download it as Excel (any table; map shapes are left
-out). On the left, where the data comes from: first each source file (**Upload file**, to
-upload it as it came, with the Power BI dashboard's formulas as its transformation), then each
-table filled by Excel upload (**Upload data**, to upload an edited copy), then at the bottom
-each import command (with the source's website and the command that downloads its tables
-again). Click a box in the Transformation column to see real data going through it: a few
-rows coming in, each step done to one waterbody's rows, and the rows that go into the table.
-The admin page's own records (Uploads and Publishes) aren't shown. It's made from
-`schema.yaml` each time it's opened, plus `backend/catalyst/admin/diagram.yaml` (the
-sections, and where each downloaded table comes from, its website, its command and its
-example: add a new importer's table there).
+The admin page is a diagram of every table, each joined to where its data comes from. Click a
+table to see its columns, what it links to, and download it as Excel (any table; map shapes
+are left out). The rows are grouped in blocks by what one row of each table is about:
+**Locations** (a whole location, such as North Devon: each is a dashboard), **Catchments** (one
+catchment, by its Catchment ID), **Common to all**, and **Rules** (the same for every location).
+The Locations and Catchments blocks start with that table, in a black box, then their subgroups,
+each in a white panel with its name (e.g. Land and farming). Each table's box gives its name and
+number of rows. Where the data comes from says how
+it's updated: **Upload file** (a source file, uploaded as it came), **Upload data** (an Excel
+table: upload an edited copy) or **How to update** (a download: the source's website and the
+command that downloads its tables again). Click it to update the table and
+see **What goes where**: each of the file's (or download's) columns and the table's column it
+goes into, with one waterbody's values and how it's changed on the way where it is (a source
+file's rows are matched to catchments, for example), then a few real rows of the file and the
+same rows in the table. An Excel file is in its table's own layout, so each column goes
+straight in. The admin page's own records (Uploads and Publishes) aren't shown. It's made
+from `schema.yaml` each time it's opened, plus `backend/catalyst/admin/diagram.yaml` (the
+blocks, and where each downloaded table comes from, its website, its command, what goes where
+and its example: add a new importer's table there).
 
 To connect a database client (DBeaver, pgAdmin, etc.): host `localhost`, port `5434`,
 database / user / password `catalyst`. To change these, copy `.env.example` to `.env`.
@@ -92,29 +100,31 @@ Each table is filled in one way, set by `filled_by` in `schema.yaml`:
 | `filled_by` | How | Tables so far |
 |---|---|---|
 | `api` | An importer downloads the data from an outside service (`backend/catalyst/importers/api/`) | Catchments, EA Classifications, EA Reasons for Not Achieving Good, Storm Overflows, River Obstacles, Postcodes |
-| `input` | Someone uploads a source file as it came, in the admin page; the original Power BI dashboard's formulas work out its tables (`backend/catalyst/importers/inputs/`, see [POWERBI-INPUTS-PLAN.md](POWERBI-INPUTS-PLAN.md)) | Livestock, Livestock Pressure (from APHA's livestock data); Waterbody Figures (from the Waterbody Lookup); ESME Risk Levels (from ESME); Habitat & Land Use (from Natural England's habitats); River Status Text (from Improvement Information); Phosphate Sources, Phosphate Continuous and Diffuse (from SAGIS); Sewerage Improvements (from Water UK's storm overflow plans); EA Scores, EA Thresholds (from the EA's classification facts) |
-| `excel` | Someone uploads an Excel file in the table's layout, in the admin page (`backend/catalyst/importers/excel/`) | Datasets, Location Text and Intervention Management's three tables |
+| `input` | Someone uploads a source file as it came, in the admin page; its data goes into its tables as it came (`backend/catalyst/importers/inputs/`) | Livestock (from APHA's livestock data); Waterbody Figures (from the Waterbody Lookup); ESME Indicators (from ESME); Habitat & Land Use (from Natural England's habitats); Phosphate Sources, Phosphate Continuous and Diffuse (from SAGIS); Sewerage Improvements (from Water UK's storm overflow plans); EA Facts (from the EA's classification facts) |
+| `excel` | Someone uploads an Excel file in the table's layout, in the admin page (`backend/catalyst/importers/excel/`) | Datasets, the rules (Rating Bands, Rating Values, Livestock Factors, EA Measures, Ranking Points), River Status Text, Location Text and Intervention Management's three tables |
 
 ### Where the figures are worked out
 
-Two places, by one rule:
+**Only when the dashboards are published** (`backend/catalyst/publish/figures.py`, since 11 December
+2026). The database holds the data as it came, or as typed in, and the publish step works out everything the dashboards show from it: the
+ranking, every rating and Risk Levels tile, the EA Data page's values, thresholds and statuses,
+each habitat's share, private sewerage per hectare, the Catchment Dashboard's totals and the
+Intervention Summary's counts and costs.
 
-- **When the data comes in** (a source file's upload, or an importer): anything that turns one
-  file into each waterbody's figures. For example: unit changes (m² to hectares), densities,
-  ratings and pressures (the Risk Levels tiles), each habitat's share of its waterbody, and
-  each waterbody's storm overflow hours added up. The upload's preview then shows the figures
-  themselves changing before anyone approves them, and each table holds what the dashboards
-  show, so its Excel download matches them.
-- **When the dashboards are published** (`backend/catalyst/publish/figures.py`): anything
-  that needs more than one table, a whole location, or chooses what to show. For example:
-  each waterbody's latest ecological status (the EA's classifications, with the Waterbody
-  Lookup's 2025 class), the EA Data page's grid (scores, thresholds and statuses together),
-  the failing elements and reasons picked from the EA's tables, the storm overflows' last five
-  years, the Catchment Dashboard's totals, and Intervention Management's summary.
+The numbers it works them out with are the **rules**, typed in like any Excel table (the Rules
+block of the admin page; `backend/catalyst/rules.py` reads them):
 
-Downloads are kept as they came ("As downloaded" on the admin page), and the publish step picks
-from them. If a formula used when the data comes in changes, use the source file's **Work it out
-again** on the admin page rather than uploading its file again.
+| Rules table | What it holds | For example |
+|---|---|---|
+| Rating Bands | Each banded rating's levels, highest first, each `above` or `at or above` a value, and the level `otherwise` | Untreated Sewage, All: Very High above 1,440 hours |
+| Rating Values | Each ESME tile's level for each of ESME's values | ESME, Overheating: No shade is High |
+| Livestock Factors | Each kind of livestock's nitrogen and phosphate, per animal per km² | Beef cattle: 70 kg and 13 kg |
+| EA Measures | Each measured value on the EA Data page: which of the EA's facts, average or median, rounding, its thresholds (or the EA's boundaries they're read from), and its part in the ranking | Phosphate (mg/l): the median of the Phosphate facts, lower is better |
+| Ranking Points | The ranking's points for a status | Ecological, Good: 3 |
+
+So changing a rule is an upload and a publish: no file needs uploading again. (EA Facts keeps only
+the facts EA Measures use, so after adding a measure that reads other facts, upload the EA's file
+again.)
 
 ### From an API
 
@@ -143,14 +153,10 @@ database: it can always be downloaded again). See `imports/README.md`.
    any rows left out (waterbodies that aren't in the Catchments table).
 4. Approve it, and every table it fills is changed at once. Then **Publish**, as below.
 
-If a formula changes later, download the last approved file (each upload's file is listed
-under **Upload file**, newest first) and upload it again: the preview shows what the new
-formula changes.
-
-Each of its tables has a **Power BI's formulas** box in the Transformation column. Click it to
-see the last approved file going through the formulas: a few of its rows (with only the columns
-used), each step done to one waterbody's rows (with where it is in the Power BI file), and the
-rows they make in the table. The examples are made when the file is uploaded and kept with it
+Its **What goes where**, under the upload, shows the last approved file going in: which of its
+columns goes into which of each table's (with one waterbody's values, and how where it's
+changed), a few of its rows (with only the columns used), and the rows they make in the table.
+The examples are made when the file is uploaded and kept with it
 (`backend/catalyst/admin/examples.py`). To add another source file, see `backend/catalyst/importers/inputs/__init__.py`.
 
 ### From Excel (the admin page)

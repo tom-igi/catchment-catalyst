@@ -65,7 +65,7 @@ Most tables are updated in one of the three ways below; the admin page (step 4) 
 **Downloaded**, **Source file** or **Excel upload**. Locations are the exception, and are changed
 with the commands after that.
 
-### Tables worked out from a source file (e.g. Livestock, from APHA's livestock data)
+### Tables filled from a source file (e.g. Livestock, from APHA's livestock data)
 
 They're marked **Source file** (purple) on the admin page. Each file has its own box on the left
 with an **Upload file** button.
@@ -86,6 +86,11 @@ the left of the diagram with an **Upload data** button.
 4. Back in **Upload data**, upload the file, check the preview, and click **Approve**.
 
 Each upload replaces the whole table, so always start from a fresh download.
+
+The **rules** (Rating Bands, Rating Values, Livestock Factors, EA Measures and Ranking Points) are
+Excel tables too, in the Rules section. They're the numbers the dashboard's figures are worked
+out with when it's published (e.g. Untreated Sewage is Very High above 1,440 hours), so to change
+a rating, change its rule and publish: no file needs uploading again.
 
 ### Tables filled from an outside source (e.g. Catchments, from the Environment Agency)
 
@@ -163,3 +168,23 @@ docker compose up -d
 
 To remove someone, delete their entry from `ADMIN_USERS` and run `docker compose up -d` again.
 Until `ADMIN_USERS` is set, the login is `admin` / `admin`.
+
+---
+
+## 7. Move a database to storing data (once)
+
+Since 11 December 2026 the database holds the data as it came, and the dashboard's figures are
+worked out when it's published, with the rules tables. A database from before needs moving over
+once, with the new code in place (on the live server: after updating the code). It changes the
+tables, so back the database up first:
+
+```bash
+mkdir -p backups
+docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > backups/before-store-data.dump
+docker compose run --rm importer store-data
+```
+
+It shows what it will do and asks first. Check the lines that say **NOT read again**: that
+source file has no approved upload, so its table will be empty until its file is uploaded on
+the admin page. Then answer `y` (it takes under a minute), upload any file it said wasn't read
+again, and publish.

@@ -20,6 +20,7 @@ import sqlalchemy as sa
 import xlrd
 from openpyxl import load_workbook
 
+from catalyst import rules as rules_tables
 from catalyst.db import Schema
 from catalyst.importers.excel import FileRow, UploadError
 
@@ -28,29 +29,17 @@ READS = {".xlsx": "Excel workbook", ".xls": "older Excel workbook", ".csv": "CSV
 
 
 @dataclass
-class Example:
-    """One waterbody's rows, for a step's worked example on the admin page (Step.example)."""
-    rows: list[SourceRow]  # its rows in the file (on the table's sheet)
-    out: list[dict[str, Any]]  # its rows in the table, worked out from them
-    tables: dict[str, list[dict[str, Any]]]  # and its rows in each table the file fills
-
-
 @dataclass(frozen=True)
 class Step:
-    """How some of a table's columns are worked out: from which inputs, how (in words), and where that is in
-    the original Power BI file (e.g. "Power Query, APHA Livestock Data: step Custom1").
+    """How some of a table's columns are filled: from which of the file's columns, how (in words), and where the
+    original Power BI file used them (e.g. "Power Query, APHA Livestock Data: step Custom1").
 
-    `inputs` are the file's columns it reads, or the table's own columns worked out by an earlier step (or,
-    rarely, another table the same file fills). The admin page shows them as the step's inputs.
-
-    The admin page shows each step done to one waterbody: its inputs' values, then its columns'. Where that
-    doesn't show what happens (e.g. an average of many rows), `example` says it in words instead, e.g.
-    "In 2025, the average of 0.71, 0.74 and 0.72 = 0.723", or None if the waterbody has nothing to show."""
+    The admin page shows `inputs` as the step's inputs, and each step done to one waterbody: its inputs' values,
+    then its columns'."""
     columns: tuple[str, ...]  # the table's columns it fills
     inputs: tuple[str, ...]
     text: str
     power_bi: str
-    example: Callable[[Example], str | None] | None = field(default=None, compare=False)
 
 
 @dataclass
@@ -77,7 +66,9 @@ class Result:
 
 @dataclass(frozen=True)
 class Input:
-    """One of the files the original Power BI dashboard read, and the tables worked out from it."""
+    """One of the files the original Power BI dashboard read, and the tables it fills. Its rows are matched to
+    catchments and its columns picked out, with nothing worked out (the dashboard's figures are worked out when
+    it's published)."""
     name: str  # its code: `input` in schema.yaml, e.g. apha_livestock
     title: str  # e.g. APHA livestock data
     provider: str  # where the file comes from, in a few words
@@ -87,9 +78,10 @@ class Input:
     waterbody_heading: str  # the column with each row's waterbody: its name, or with `by_id`, its ID
     query: str  # the original Power BI file's query (table) for it, e.g. APHA Livestock Data
     match: str  # how the original matched its rows to waterbodies, e.g. its relationship
-    steps: dict[str, tuple[Step, ...]]  # each table it fills -> how its columns are worked out, in order (but catchment_id)
-    # (rows, problems, notes) -> each table's rows. Problems stop the upload; notes are shown in its preview.
-    work_out: Callable[[list[SourceRow], list[str], list[str]], dict[str, list[FileRow]]]
+    steps: dict[str, tuple[Step, ...]]  # each table it fills -> how its columns are filled, in order (but catchment_id)
+    # (rows, problems, notes) -> each table's rows. Problems stop the upload; notes are shown in its preview. With
+    # `uses_rules`, also given the rules (catalyst.rules), e.g. to keep only the facts a measure uses.
+    work_out: Callable[..., dict[str, list[FileRow]]]
     url: str | None = None  # the provider's web page, if any
     by_id: bool = False  # rows are matched by the waterbody's ID (the EA's), not its name
     # A column with each row's EA management catchment (e.g. North Devon), for a file covering more than one, where
@@ -100,6 +92,7 @@ class Input:
     # these, `sheet` must be there by its name as well, and each row says which sheet it's on.
     more_sheets: dict[str, tuple[str, ...]] = field(default_factory=dict)
     table_sheets: dict[str, str] = field(default_factory=dict)  # a table that's from another of the sheets -> it
+    uses_rules: bool = False  # work_out is given the rules too
 
     @property
     def tables(self) -> list[str]:
@@ -138,7 +131,15 @@ class Input:
         notes, problems = [], []
         matched = _match(conn, schema, self.waterbody_heading, self.by_id, self.one_row_each, rows, notes, problems,
                          area_heading=self.area_heading)
-        tables = self.work_out(matched, problems, notes) if not problems else {}
+        if problems:
+            raise UploadError(problems)
+        extra = ()
+        if self.uses_rules:
+            try:
+                extra = (rules_tables.load(conn, schema),)
+            except rules_tables.RulesProblem as e:
+                raise UploadError(e.problems) from None
+        tables = self.work_out(matched, problems, notes, *extra)
         for name, table_rows in tables.items():
             problems.extend(_missing_values(schema.metadata.tables[name], table_rows))
         if problems:
@@ -390,7 +391,4 @@ def figure(value: float | None) -> str:
     return f"{value:,.2f}".rstrip("0").rstrip(".")
 
 
-def banded(value: float, bands: tuple[tuple[float, str], ...], otherwise: str) -> str:
-    """The name of the first band the value is above, highest first, e.g. ((80, "High"), (30, "Medium"))."""
-    return next((name for above, name in bands if value > above), otherwise)
 

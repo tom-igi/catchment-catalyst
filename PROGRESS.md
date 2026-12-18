@@ -3,7 +3,7 @@
 Where the build is up to, the decisions made along the way, and what's next.
 For the overall design, see [PLAN.md](PLAN.md). For commands, see [README.md](README.md).
 
-**Last updated:** 20 November 2026 (the Waterbody Lookup's five tables merged into Waterbody Figures; the admin page says how the data tables are split and what each holds; large Excel downloads fixed; uploaded files kept in the database; where the figures are worked out, written down; downloads moved to the bottom of the admin page, Uploads and Publishes taken off it, and each Transformation shown with real data; Work it out again added, then taken out again; then the admin page cut to the fewest words: no Power BI, no "how the tables are split", no dashboard panel lists, and each upload just two steps; the screenshots page cut to the screenshots; River Status Text an Excel table again, as the Biosphere writes it; Input for AI added at the bottom of the admin page; each table's Columns sheet given four example rows)
+**Last updated:** 11 December 2026 (on the branch `changing-to-store-data`, not committed: the database now holds the data as it came, and the dashboard's figures (ranking, ratings, risk tiles, the EA's values and thresholds, the Intervention Summary's counts and costs) are worked out when publishing, with the rules in five new tables. Intervention Unit Costs is now part of Intervention Types. See "Storing data, working figures out at publish" below.)
 
 ---
 
@@ -15,15 +15,14 @@ Tom to run things himself, 29 October 2026).
 ```bash
 docker compose up -d                      # start the local database, admin page and dashboard preview
 docker compose run --rm schema plan       # should say "The database already matches schema.yaml."
-docker compose run --rm test              # run the tests (290 passing at the last update)
+docker compose run --rm test              # run the tests (294 passing at the last update)
 docker compose run --rm publish           # rebuild the dashboard pages (or the admin page's Publish button)
 ```
 
 - Admin page: <http://localhost:8000/admin> (name `admin`, password `admin`, or Tom's own login; both are
   in `.env`'s `ADMIN_USERS`): a diagram of every table; click any table to download it, a source file's
   **Upload file** or an Excel table's **Upload data** (on the left) to upload it, and **Publish** (at the
-  top) to put what's approved on the dashboard. Each table has a number, as on the **numbered screenshots** of
-  the dashboard (<http://localhost:8000/admin/screenshots>, linked under the Publish box)
+  top) to put what's approved on the dashboard
 - Dashboard: <http://localhost:8080> (open North Devon; every waterbody has real data in every panel once it's published)
 
 The local database is on `localhost:5434` (database, user and password are all `catalyst`),
@@ -34,6 +33,144 @@ and optional extras are kept self-contained so they're easy to remove.
 
 ---
 
+## Storing data, working figures out at publish (11 December 2026)
+
+Tom (11 December 2026): storing the dashboard's output tables (ranking, ratings and so on) won't scale, so
+the database should hold the data and the publish step should do the calculations. Built on the branch
+`changing-to-store-data` (from main, keeping the separate source-file uploads; the `big-change-one-excel-file`
+branch is left aside). **Not committed yet: Tom is testing it locally.**
+
+- **The tables hold what came in.** Each source file's tables keep its data as it came (APHA's numbers and
+  densities, ESME's five values, the habitat areas in m², the EA's facts, a row per storm overflow plan by
+  its ID). Nothing is worked out on upload. Gone: EA Scores, EA Thresholds, Livestock Pressure and Sewage
+  Overflow Pressure, and the worked-out columns (ratings, shares, ranking, per-hectare figures, the
+  Intervention Summary's No. of RWBs and cost). ESME Risk Levels is now ESME Indicators; EA Facts is new.
+- **The rules are tables, typed in like any Excel table** (`catalyst/rules.py` reads them): Rating Bands
+  (the banded ratings and tiles: livestock density, habitat coverage, the Livestock, Untreated Sewage and
+  Sewage (Private) tiles), Rating Values (the ESME tiles), Livestock Factors (nitrogen and phosphate per
+  animal), EA Measures (each measured value on the EA Data page: which facts, average or median, rounding,
+  thresholds or where the EA's boundaries are, and its part in the ranking) and Ranking Points. They start
+  with the original's numbers (`rules.STARTING_ROWS`), and are a new "Rules" block on the admin page.
+- **Worked out at publish** (`publish/figures.py`): the ranking (as the Biosphere's EA Standardised Scoring
+  workbook does), every rating and tile, the EA Data page's values, thresholds and statuses, private
+  sewerage per hectare (with the EA's area), and the Intervention Summary's counts and costs (from
+  Intervention Waterbodies). River Information comes from the EA (area from the outline, length,
+  upstream and downstream with the names on the EA's pages, kept in Catchments' new `neighbour_names`),
+  with only the river system from the Waterbody Lookup.
+- **Moving a database over, once:** back it up, then `docker compose run --rm importer store-data`
+  (`importers/store_data.py`). Its preview lists the schema changes and which source files will be read
+  again; a source file with **NOT read again** has no approved upload, so its table will be empty until
+  its file is uploaded. Then `--yes`, then publish. Done locally on 11 December 2026 (backup:
+  `backups/before-store-data-2026-12-11.dump`); Water UK's plans had no approved upload (filled by an old
+  Excel upload), so `National Plan Data - updated.xlsx` was uploaded and approved afterwards (upload 59).
+- **Compared with the database before** (all 92 waterbodies): the risk tiles, density ratings, habitat
+  coverage, EA values, statuses and thresholds all match. The ranking matches but for 8 one-place swaps
+  between waterbodies scoring 2.740 to 2.748 (the Biosphere's sheet has a slip in 5 NTAXA rows and rounds
+  values slightly differently). The Intervention Summary's counts and costs are now added up from
+  Intervention Waterbodies, so differ where the typed ones were rounded or out of date (type 1: 40 → 41
+  waterbodies, £120m → £123m; type 10: 48 → 50). River Information's lengths are the EA's (a little longer
+  than the lookup's), and downstream names are the EA's (e.g. TAW / TORRIDGE, Cornwall North, instead of
+  "Sea" or "Taw / Torridge").
+- **Still typed in:** % available and % delivered in Intervention Types (nothing to work them out from).
+- **The admin page is clearer** (Tom, 11 December 2026: group the rows better, and as "there is really no
+  transformation now, it is pretty much just all mapping", show the in, the out and the mapping where the data
+  comes from). The rows are in blocks, each in a light box with its name: **Source files**, **Interventions**,
+  **Text we write**, **Rules** and **Downloads** (Source files and Downloads became one, below; diagram.yaml's `sections`; Locations' section, Dashboards,
+  is the column on the right). The Transformation column is gone, so each source joins straight to its
+  tables. Clicking where the data comes from shows, under its upload (or a download's command), **What goes
+  where**: a row for each of the file's columns and the table's column(s) it goes into, with one waterbody's
+  values, and how it's changed where it is (e.g. matched to a catchment, or a row for each kind of
+  livestock); then a few real rows of the file, and the same rows in the table. A source file's rows are its
+  steps (`importers/inputs/`); a download's are its `mapping` in diagram.yaml (in place of its steps, every
+  column of the table but automatic ones, which a test checks); an Excel table's says each column goes
+  straight in. A source that fills two tables has one for each, the one it was opened from first. A table's
+  panel says "Comes from …", a link to its source. Old `#transform-…` links open the source.
+- **The admin page has a new look** (Tom, 11 December 2026: it "looks very AI based", and should look "much
+  more scientific"). Three were made to choose from (a journal figure, a technical drawing, a data portal);
+  Tom chose **the data portal**, and the others are gone. Plain and functional, as on a national science
+  data service: a black top bar, Arial, flat white boxes with grey borders on light grey blocks, each box's
+  kind down its left side (downloads blue, source files purple, Excel green), blue underlined links, a plain
+  green button, a yellow focus highlight; no icons on the boxes, no rounded corners or shadows. Light only
+  (the dark mode went with the old look). The other admin pages (`base.html`: logging in, previews,
+  errors) have it too.
+- **Downloads are in with the source files** (Tom, 11 December 2026), in subgroups by subject. Then
+  replaced the same day by the blocks below.
+- **The admin page's blocks are what one row of each table is about** (Tom, 11 December 2026: "we need to
+  completely rethink the layout"). The Catchments and Locations columns on the right, and every line to
+  them, are gone: the diagram is where the data comes from, joined to its tables, in four blocks:
+  **Locations** (a whole location: Locations, Location Text, Intervention Types),
+  **Catchments** (one catchment: Catchments itself first, then subgroups: Waterbodies and their
+  classification, Land and farming, Sewage and phosphate, Interventions, Text we write), **Common to all**
+  (Datasets) and **Rules**. Each section in diagram.yaml says what its rows are `about` (location,
+  catchment or everything), and diagram.py checks it against each table's links (to Locations, to
+  Catchments, or neither), so a table in the wrong block stops the page with a message. A section can have
+  its own tables (first, without a heading) and `subgroups`. Only the page changed: no table, upload or
+  dashboard did.
+- **Interventions stay North Devon's, not split** (Tom, 11 December 2026: "they look quite tailored to
+  North Devon"). Almost every column is North Devon's plan (the list of 12, its grouping, funding, costs,
+  progress, leads, even the unit costs, which its waterbodies' estimated costs use); only the description
+  and ecological benefit would read the same anywhere. Revisit only if a second location wants the same
+  list (then also give Intervention Waterbodies the location, as it names an intervention by its number in
+  North Devon's list). In the Locations block, its rows are in subgroups like Catchments': **Interventions**
+  (Intervention Types) and **Text we write** (Location Text), under Locations.
+- **Intervention Unit Costs is now part of Intervention Types** (Tom, 11 December 2026: "just use the ones
+  you think are most likely to be right, dont duplicate"). Both were typed in, a row per intervention per
+  location, so by the rule below they're one table. They repeated five things, written separately (name,
+  description, lead, funding route, cost confidence; 33 of the 60 pairs differed). Intervention Types'
+  wording is kept for all five: its pages (Interventions Detail) are the ones still being edited on the
+  website, and they're North Devon's plan as it is now. None of its five was empty. Unit Costs' own two
+  columns came across as `typical_cost` and `cost_notes`; Unit Cost of Interventions shows the types that
+  have a typical cost (all 12). So that page now shows the detail pages' lead, funding route and
+  confidence, not the website's Unit Cost page's: e.g. no. 12's lead is "To be established", not "Local
+  authorities, Environment Agency, catchment partnerships, NGOs and householders", and most confidences are
+  now the confidence in the total (no. 5: Low-medium, was medium). The old table's rows are in
+  `backups/before-combining-interventions-2026-12-11.dump`. (Its number, 22, went with the rest, below.) On
+  any other database (e.g. the VM's), `schema
+  apply --allow-data-loss` drops the old table, so download Intervention Types from this one first and
+  upload it there afterwards.
+- **The website's detail pages, loaded 11 December 2026** (uploads 60 and 61, through the admin page): no.
+  1's progress now says 16 waterbodies in AMP9 at £48 million (was 17, £51 million); no. 2's target "less
+  than 10 spills per year" (was less than 12; its first line still says 12, as on the website); in no. 1's
+  waterbody table, Upper River Yeo (Lapford) is AMP8 (was AMP9) and Chelfham Stream AMP9 (was empty), so
+  16 AMP9 and 5 AMP8, as on the website. Not loaded: 16 of no. 1's rows say funding "£3m (pending
+  regulatory approval)", which a number can't hold (it would need a note column). The 12 waterbody lists
+  and everything else matched.
+- **No numbered screenshots, no table numbers** (Tom, 11 December 2026: "I dont want this anymore"). Gone:
+  the screenshots page and its link, `catalyst/admin/screenshots/` (the pictures, `screenshots.json`,
+  `take.mjs`), `numbers` in `diagram.yaml`, each box's number and the details panel's "Table 20" badge, and
+  the column headings' 1 and 2. `dashboard` in `diagram.yaml` stays: each table's details still list its
+  panels. They're in git if wanted again.
+- **Each table's box gives only its name and rows** (Tom, 11 December 2026): no more **As it came**,
+  **Typed in** or **Database command** under the name (`HOLDS` in `diagram.py` is gone). Where it comes from
+  is still on the left (API, Source file, Excel, Database command), and in its colour.
+- **Locations and Catchments stand out, and so do the subgroups** (Tom, 11 December 2026: "very clearly
+  different to the rest"). Each is in a black box, larger, first in its block (`main` in the model:
+  the table a block's other rows link to). Each subgroup (e.g. Waterbodies and their classification, Land
+  and farming) is a white panel inside the block's grey, with its name along the top over a line.
+- **The live Waterbody Dashboard has moved on** (checked 11 December 2026, the Power BI report "Waterbody
+  Scorecard Dashboard v9 - waterbody only" on north-devon-waterbody-dashboard.html, against ours, both on
+  Langham Lake). Not built yet, waiting for Tom to choose. New there: an **EA Inspections** page (the
+  operational catchment's EA farm inspections, compliance rates, enforcement and enforcement actions by type,
+  Oct 2020 to Aug 2026, with a map; EA data sent on request, October 2026); a **Main pressure** box on River
+  Status (Wastewater, Agriculture, Mix, Fish, Special case, or N/A at Good; typed per waterbody); a ninth risk
+  tile, **SWW Treated Sewage** (Source of Phosphate 2025 continuous % / 100 x latest phosphate; Very Low under
+  0.005, Low to 0.01, Medium to 0.02, High to 0.03, Very High above), with Untreated Sewage renamed **SWW
+  Overflows** and Sewage (Private) **Private Sewage**; and a reworked Sewerage Data page: **Treatment works in
+  catchment** and **Phosphate Permits (mg/l)** (both from SWW, October 2026), **Estimated phosphate from STWs
+  2025 and 2030** (latest phosphate x the continuous %), **Priority Flags** (bathing water, shellfish water,
+  ecological priority, from Water UK's plan file), spills for the last 3 years only, and no Source of
+  Phosphate table. River Status's intervention table now groups each waterbody's interventions as **Primary**
+  and **Contingency**, with shorter names (e.g. "Soil Health & Runoff Reduction", lead "Multiple"). Data that
+  differs: EA Data's 2025 column has each element's 2025 status (ours only the overall class); the page's
+  livestock loads say poultry 0.7 kg N and sheep 5 kg P a head (our Livestock Factors have 0.6 and 3); the page's
+  "Understanding the dashboard" now has Sewerage Data and EA Inspection Data text (ours are empty).
+- **One table per source and kind of row, with one exception** (Tom, 11 December 2026): SAGIS's two sheets
+  stay two tables (Phosphate Sources, Phosphate Continuous and Diffuse), as they're two different breakdowns
+  of the same phosphate, each adding up to 100%; one table would add up to 200%. Not yet written into the
+  rule under Decisions: Tom said "we dont have the logic quite down yet".
+
+---
+
 ## What's built
 
 | Part | Where | What it does |
@@ -41,13 +178,14 @@ and optional extras are kept self-contained so they're easy to remove.
 | **Database master file** | `backend/catalyst/db/schema.yaml` | Lists every table and column. The only place the database structure is defined. |
 | **Schema tool** | `backend/catalyst/db/` | `schema plan` previews changes, `schema apply` makes them. All-or-nothing, refuses to delete data unless told to, handles renames and changes of primary key. |
 | **Catchments importer** | `backend/catalyst/importers/api/`, `imports/` | Fills the catchments table from the EA's Catchment Data Explorer, for the management catchments (all their rivers) and IDs in `imports/catchments.json`. Preview first, safe to re-run, keeps the downloaded files. |
-| **EA, River Obstacles and postcode importers** | `backend/catalyst/importers/api/` | For every imported catchment: the EA's classifications and RNAGs (`importer classifications`), storm overflow spills from the EA's yearly returns, and from them each catchment's Untreated Sewage risk (`importer storm-overflows`), obstacles from River Obstacles (`importer river-obstacles`), and the postcodes inside it from Ordnance Survey's Code-Point Open (`importer postcodes`). Each replaces its table, with a preview first, and keeps the downloads. |
-| **Source files** (18 November 2026) | `backend/catalyst/importers/inputs/`, [POWERBI-INPUTS-PLAN.md](POWERBI-INPUTS-PLAN.md) | The files the original Power BI dashboard read, uploaded as they came, with its formulas working out the tables (`filled_by: input` in `schema.yaml`). One file can fill several tables; the preview shows each table's changes, and approving changes them all at once. Seven: APHA's livestock data (Livestock, Livestock Pressure), the Waterbody Lookup (Waterbody Figures), ESME (ESME Risk Levels), Natural England's habitats (Habitat & Land Use), SAGIS (Phosphate Sources, Phosphate Point / Diffuse), Water UK's plans (Sewerage Improvements) and the EA's classification facts (EA Scores, EA Thresholds). Improvement Information (River Status Text) was the eighth until 20 November 2026; River Status Text is an Excel table again. |
+| **EA, River Obstacles and postcode importers** | `backend/catalyst/importers/api/` | For every imported catchment: the EA's classifications and RNAGs (`importer classifications`), storm overflow spills from the EA's yearly returns (`importer storm-overflows`), obstacles from River Obstacles (`importer river-obstacles`), and the postcodes inside it from Ordnance Survey's Code-Point Open (`importer postcodes`). Each replaces its table, with a preview first, and keeps the downloads. |
+| **Source files** (18 November 2026) | `backend/catalyst/importers/inputs/`, [POWERBI-INPUTS-PLAN.md](POWERBI-INPUTS-PLAN.md) | The files the original Power BI dashboard read, uploaded as they came (`filled_by: input` in `schema.yaml`). Since 11 December 2026 their data goes into the tables as it came, and the figures are worked out when publishing. One file can fill several tables; the preview shows each table's changes, and approving changes them all at once. Seven: APHA's livestock data (Livestock), the Waterbody Lookup (Waterbody Figures), ESME (ESME Indicators), Natural England's habitats (Habitat & Land Use), SAGIS (Phosphate Sources, Phosphate Point / Diffuse), Water UK's plans (Sewerage Improvements) and the EA's classification facts (EA Facts). Improvement Information (River Status Text) was the eighth until 20 November 2026; River Status Text is an Excel table again. |
+| **Rules tables** (11 December 2026) | `backend/catalyst/rules.py`, `schema.yaml` | Rating Bands, Rating Values, Livestock Factors, EA Measures and Ranking Points: the rules the publish step works the dashboard's figures out with, typed in like any Excel table. |
 | **Excel uploads** | `backend/catalyst/importers/excel/` | For every table marked `filled_by: excel`: download it as Excel, upload an edited copy, see what will be added, changed and deleted, then approve. No code per table. |
 | **Admin page** | `backend/catalyst/admin/` | One page behind a login (one name and password per person): a diagram of every table (`diagram.py`, `diagram.yaml`) showing where its data comes from (downloaded or Excel), how the tables join up by Catchment ID, and each table's columns when clicked. Any table can be downloaded as Excel from there; each Excel table has its own **Upload data** box on the left, and the upload's preview is its own page. Made from `schema.yaml` each time it's opened. A **Publish** button at the top rebuilds the dashboards, and says how many uploads have been approved since the last publish. Runs with `docker compose up -d`. |
 | **Publish step and dashboard** | `backend/catalyst/publish/`, `published/` | Writes each location's dashboard as plain web pages, laid out like the original (`Reference/ReferenceImages`), with four views chosen by cards across the top of every page. **Waterbody Dashboard:** River Status, EA Data, Land Use Data and Sewerage Data, one waterbody at a time (the Overview tab is built but switched off). **Catchment Dashboard:** the whole location on one big map, with its panels over it, and a page per operational catchment. **Intervention Management:** its five focus areas as on the North Devon Biosphere's pages (Critical Path, Unit Cost of Interventions, Intervention Summary, Interventions Detail with a page per intervention, Community Action). **Catchment Insights:** its eight focus areas' questions, as on the North Devon Biosphere's pages, from a file (`publish/content/north-devon/catchment-insights.yaml`) rather than the database. Every panel now has a table. Previewed at <http://localhost:8080>. |
 | **Input for AI** (20 November 2026) | `backend/catalyst/admin/ai_input.py` | At the bottom of the admin page: choose a waterbody and **Download input for AI** gives one text file (`AI input - <waterbody> - <date>.txt`) to give an AI chat, so it can write the waterbody's River Status Text. It has the waterbody's current River Status Text, a summary worked out by the dashboard's own code (status, failing elements, RNAGs, risk tiles, ranking), and its rows in every data table about catchments, then the same for the waterbodies that flow straight into it and the one it flows straight into. Only reads the database. <http://localhost:8000/admin/ai-input?catchment=<ID>>. |
-| **Numbered screenshots** (18 November 2026) | `backend/catalyst/admin/screenshots/`, `diagram.yaml` (`numbers`) | Every table on the dashboards has a number (1 Catchments to 24 Locations, in the diagram's order, top to bottom; renumbered 20 November 2026 when the Waterbody Lookup's five tables became one, 13), on its box on the admin page. Screenshots of each dashboard page (the four Waterbody Dashboard tabs, the Catchment Dashboard, Intervention Management's five focus areas and Catchment Insights) have each part numbered with its table's number, at <http://localhost:8000/admin/screenshots>: just the screenshots and one sentence saying the table's box on Your data has the same number (the list of tables under each screenshot was taken off 20 November 2026, as too wordy; `screenshots.json` still records what each number is). Taken by `take.mjs` (Node and a headless Chromium, outside Docker: see its README), which reads the numbers from the admin page. A test fails if a number in `diagram.yaml` no longer matches the screenshots. |
+| **Numbered screenshots** (18 November 2026; removed 11 December 2026, Tom didn't want them any more) | `backend/catalyst/admin/screenshots/`, `diagram.yaml` (`numbers`) | Every table on the dashboards has a number (1 Catchments to 24 Locations, in the diagram's order, top to bottom; renumbered 20 November 2026 when the Waterbody Lookup's five tables became one, 13), on its box on the admin page. Screenshots of each dashboard page (the four Waterbody Dashboard tabs, the Catchment Dashboard, Intervention Management's five focus areas and Catchment Insights) have each part numbered with its table's number, at <http://localhost:8000/admin/screenshots>: just the screenshots and one sentence saying the table's box on Your data has the same number (the list of tables under each screenshot was taken off 20 November 2026, as too wordy; `screenshots.json` still records what each number is). Taken by `take.mjs` (Node and a headless Chromium, outside Docker: see its README), which reads the numbers from the admin page. A test fails if a number in `diagram.yaml` no longer matches the screenshots. |
 | **Seven dashboard ideas** (18 November 2026) | `published/north-devon-ideas/`, [DASHBOARD-IDEAS-PLAN.md](DASHBOARD-IDEAS-PLAN.md) | Seven differently designed versions of the North Devon dashboard, for choosing a design: a map, a story, a league table, questions, a river network diagram, cause and effect, and a timeline, with a page for choosing between them at <http://localhost:8080/north-devon-ideas/>. Static pages reading one shared data file (`shared/data/north-devon.json`), exported read-only with the publish step's own code and frozen to 18 November 2026. Not made by the publish step and not in git (`published/` isn't tracked), so Publish doesn't change or remove them. |
 | **Dev and live setup** | `docker-compose*.yml`, `.env*.example` | The same commands on your machine and on the live server. Only the settings differ. |
 | **Tests** | `backend/tests/` | Cover the schema tool, the importers, the Excel uploads, the admin page (and its diagram) and the publish step. |
@@ -56,31 +194,28 @@ and optional extras are kept self-contained so they're easy to remove.
 
 | Table | Kind | Holds | Rows |
 |---|---|---|---|
-| `catchments` | Core | Every EA river waterbody: details, outline, river line, area, length, upstream/downstream IDs. Filled only by the importer. | 92 (every North Devon river) |
+| `catchments` | Core | Every EA river waterbody: details, outline, river line, length, upstream/downstream IDs and their names (`neighbour_names`, 11 December 2026). Its area is worked out from the outline. Filled only by the importer. | 92 (every North Devon river) |
 | `locations` | Core | ID, name, and the list of catchment IDs | 1 (North Devon, with the 92 catchments) |
 | `datasets` | Core, Excel | The text in each "i" button: one row per data table that has one (table name, text) | 7 |
-| `uploads` | Core | Every upload: the table or source file it was for (`uploaded_to`), its file name and the file itself (since 20 November 2026), who, when, status, rows added / changed / deleted (and each table's, for a source file) | 46 |
-| `publishes` | Core | Every publish of the dashboards: when, and who (empty for the publish command) | 5 |
+| `rating_bands`, `rating_values`, `livestock_factors`, `ea_measures`, `ranking_points` | Core, Excel (the rules) | The rules the dashboard's figures are worked out with: see "Storing data" above | 45, 20, 5, 11, 15 |
+| `uploads` | Core | Every upload: the table or source file it was for (`uploaded_to`), its file name and the file itself (since 20 November 2026), who, when, status, rows added / changed / deleted (and each table's, for a source file) | 59 |
+| `publishes` | Core | Every publish of the dashboards: when, and who (empty for the publish command) | 26 |
 | `ea_classifications` | Data, EA | The EA's status for each classification item and year (2009 to 2022), per catchment | 27,294 |
 | `ea_rnags` | Data, EA | The EA's reasons for not achieving good: element, activity, sector | 513 |
 | `storm_overflows` | Data, EA | Each storm overflow's spills (hours, count) per year, 2021 to 2025, with its location | 755 (about 150 overflows into 57 catchments) |
 | `river_obstacles` | Data, River Obstacles | Weirs, culverts, fords and so on, with their location | 423 (in 80 catchments) |
 | `postcodes` | Data, Ordnance Survey | Each postcode whose centre is inside a catchment, for the postcode search | 5,104 (in all 92) |
-| `ea_scores` | Data, source file (EA classification facts) | The measured values behind the EA's statuses (e.g. Fish (EQR) 0.36), per measure and year (2016, 2019, 2022, 2025): EA Data page | 1,704 (all 92) |
-| `ea_thresholds` | Data, source file (EA classification facts) | Poor / Moderate / Good / High thresholds per measure: EA Data page | 1,012 (all 92) |
-| `habitat_land_use` | Data, source file (Natural England habitats) | Area of each habitat type, its % of the catchment's habitat areas, and its relative coverage | 459 (all 92) |
+| `ea_facts` | Data, source file (EA classification facts) | The EA's facts that EA Measures use, as the EA sends them: a value per monitoring site per year (e.g. a Fish EQR), and the boundaries the thresholds are read from. Replaced EA Scores and EA Thresholds, 11 December 2026 | 11,617 (all 92) |
+| `habitat_land_use` | Data, source file (Natural England habitats) | Area of each habitat type, in m² as the file gives it | 459 (all 92) |
 | `river_status_text` | Data, Excel (written by the North Devon Biosphere) | Why is the river failing?, What is happening now?, the intervention hypothesis and its confidence | 92 |
-| `sewage_overflow_pressure` | Data, EA (with Storm Overflows) | Each catchment's total storm overflow spill hours in the latest year, and the Untreated Sewage tile. (Risk Levels, which held all eight tiles, has gone: each tile is now in the table it's worked out in) | 92 |
-| `esme_risk_levels` | Data, source file (ESME) | The Modification, Runoff, Running Dry, Invasive Species and Overheating tiles, each with ESME's value it's from | 92 |
-| `waterbody_figures` | Data, source file (Waterbody Lookup) | One row per waterbody: the ranking (e.g. 68 for "68/92"); the EA's 2025 ecological class, which the Catchment Data Explorer doesn't have yet (the maps, the 2025 classification and the class counts); the River Information box (catchment area, river length, river system, upstream and downstream rivers, typed names linked where they're catchments); the number of farms (none for Upper East Lyn River); and properties on public (SWW) and private sewerage, private sewerage per ha and its rating (the Sewage (Private) tile). Was five tables until 20 November 2026 | 92 |
-| `livestock` | Data, source file (APHA) | Number of each kind of livestock (or "Less than 5"), its density per km² and density rating | 460 (all 92) |
-| `livestock_pressure` | Data, source file (APHA) | Nitrogen and phosphate load from livestock, and the pressure (the Livestock risk tile) | 92 |
+| `esme_indicators` | Data, source file (ESME) | ESME's five values the Modification, Runoff, Running Dry, Invasive Species and Overheating tiles are worked out from (was ESME Risk Levels, with the tiles) | 92 |
+| `waterbody_figures` | Data, source file (Waterbody Lookup) | One row per waterbody: the EA's 2025 ecological class, which the Catchment Data Explorer doesn't have yet (the maps, the 2025 classification, the class counts and the ranking); the river system (River Information); the number of farms (none for Upper East Lyn River); and properties on public (SWW) and private sewerage. Was five tables until 20 November 2026; its ranking, area, length, rivers and private sewerage rating went 11 December 2026 (worked out, or from the EA) | 92 |
+| `livestock` | Data, source file (APHA) | Number of each kind of livestock (or "Less than 5") and its density per km² | 460 (all 92) |
 | `phosphate_sources` | Data, source file (SAGIS) | Each source's % of the phosphate, per year (2025, 2030) | 1,456 (91: none for Bradwell Stream) |
 | `phosphate_point_diffuse` | Data, source file (SAGIS) | The EA's Continuous / Diffuse split of the phosphate, per year: the Sewerage Data page's Source of Phosphate | 364 (91) |
-| `sewerage_improvements` | Data, source file (Water UK's plans) | The water company's planned improvements: site, improvements, completion year, predicted spills | 150 (in 57 waterbodies) |
-| `intervention_types` | Data (by location), Excel | Intervention Management: each type of intervention (12), with its line in the summary table and its Interventions Detail (overview, progress, group headings) | 12 |
+| `sewerage_improvements` | Data, source file (Water UK's plans) | The water company's planned improvements, a row per storm overflow by Water UK's ID: site, improvements, completion year, predicted spills | 150 (in 57 waterbodies) |
+| `intervention_types` | Data (by location), Excel | Intervention Management: each type of intervention (12), with its line in the summary table (its No. of RWBs and cost are added up from Intervention Waterbodies since 11 December 2026), its Interventions Detail (overview, progress, group headings) and its Unit Cost (typical cost and notes; was the Intervention Unit Costs table until 11 December 2026) | 12 |
 | `intervention_waterbodies` | Data, Excel | Intervention Management: where each type of intervention is needed, with its size, cost, funding, delivery and lead | 293 (in 83 waterbodies) |
-| `intervention_unit_costs` | Data (by location), Excel | Intervention Management: the indicative cost of each type of intervention | 12 |
 | `location_text` | Data (by location), Excel | One row per location: the Catchment Dashboard's three texts, the Sewerage Data page's two explanations, the text under each dashboard (with its sections), and Intervention Management's four texts (Critical Path, the Unit Cost purpose, the Summary's introduction, Community Action) | 1 |
 
 `catchments`, the four EA / River Obstacles tables and `postcodes` are filled by importers; the rest of the
@@ -120,7 +255,8 @@ The scripts that built and uploaded the files were one-offs, kept outside the pr
 - **"Catchment" means an EA WFD waterbody,** and "Catchment ID" is its EA ID, matching the concept deck.
 - **One source per table.** `catchments` comes only from the EA. Anything entered by hand goes in its own table, linked by ID, so re-imports never overwrite anyone's work.
 - **One table per source and kind of row** (Tom, 20 November 2026, after finding the tables' logic confusing). A table is filled from one place, and has one kind of row (one per waterbody, several per waterbody, or one per location), not one table per dashboard panel. So the Waterbody Lookup's five one-row-per-waterbody tables (Catchment Ranking, Ecological Classes, River Information, Farms, Sewerage Properties: left over from when each panel had its own Excel upload) became one, `waterbody_figures`. A figure the lookup doesn't have is left empty rather than the row left out. Catchment Ranking's "i" text stays under `catchment_rankings` in Datasets, as a panel's (like `risk_levels`). The admin page explains this above the diagram (the Data tables description in `diagram.yaml`), and each table's box says what it holds: **As downloaded**, **Worked out** or **Typed in** (`HOLDS` in `diagram.py`; an importer's table that's added up says `worked_out: true` in `diagram.yaml`, as Sewage Overflow Pressure does).
-- **EA Scores has `status` (e.g. Poor) and `value` (e.g. 0.16) as separate columns,** so numbers stay numbers.
+- **EA Scores has `status` (e.g. Poor) and `value` (e.g. 0.16) as separate columns,** so numbers stay numbers. (EA Scores went on 11 December 2026: its values and statuses are worked out at publish from EA Facts.)
+- **The database holds data; the publish step works the figures out** (Tom, 11 December 2026, for scaling). Rules that were in code are in tables (Tom chose tables over code), so they can be changed on the admin page. The dashboard's River Information comes from the EA, and the Intervention Summary's counts and costs are added up from Intervention Waterbodies (Tom's choices).
 
 **Catchments and the EA data**
 - **Catchment details come from the EA's shapefile download.** It holds more than the GeoJSON: catchment names and IDs, and the hydromorphological designation.
@@ -142,7 +278,8 @@ The scripts that built and uploaded the files were one-offs, kept outside the pr
 - **The formulas' numbers are in the code, not a table,** and the admin page shows them in words made from
   the same numbers. (Where each is in the Power BI file is still in the code, each step's `power_bi`, but no
   longer on the page since 20 November 2026.)
-- **Each table on the dashboards has a number** (Tom, 18 November 2026: "say I am looking at the dashboard and I think
+- **Each table on the dashboards has a number** (removed 11 December 2026, with the screenshots: Tom "I dont
+  want this anymore") (Tom, 18 November 2026: "say I am looking at the dashboard and I think
   I want to update a specific table, I then look at the screenshot and see which number is pointing at it, I then
   find this number in the admin portal"). The numbers are fixed in `diagram.yaml` (a new table gets the next one up),
   so old screenshots stay right; they follow the diagram's order today. Catchments (1) and Locations (28) are
@@ -150,11 +287,12 @@ The scripts that built and uploaded the files were one-offs, kept outside the pr
   Lower Little River Dart (GB108050014340), which has something in every panel, at 1600 pixels wide (narrower, the
   EA Data table scrolls). Where a part's data comes from two tables (e.g. the map: outlines from Catchments, colours
   from Ecological Classes), it has both numbers (`screenshots.json` says which is which).
-- **One transformation per table** (Tom, 18 November 2026): the admin page's Transformation column has a box
+- **One transformation per table** (Tom, 18 November 2026; replaced on 11 December 2026 by **What goes where**
+  on each source, see above): the admin page's Transformation column has a box
   for each table, whose panel shows its inputs, the function (a step for each column: from which inputs and
   how) and the table. A test checks every column of every source file's tables is
   explained.
-- **Each transformation is shown with real data** (Tom, 20 November 2026: "an example of the table coming in,
+- **Each transformation is shown with real data** (Tom, 20 November 2026, kept in What goes where since 11 December: "an example of the table coming in,
   then the transformation with an actual example, then an example of the table out"). Its panel has three
   parts: **Coming in** (a few rows of the file, with only the columns used), **What's done** (each step, done to
   one waterbody's rows: its inputs' values, then its columns', or in words where that doesn't show it, e.g. "In
@@ -352,7 +490,7 @@ The scripts that built and uploaded the files were one-offs, kept outside the pr
 - **The data map became the admin page** (Tom, 5 November 2026). Logging in goes straight to the diagram, headed "Your data"; the list of tables and each table's own page are gone. An Excel table's details panel has the download, the upload and its recent uploads (and any upload waiting to be approved, also shown on the table's box). The preview stays a full page, because it can list hundreds of rows; approving or cancelling goes back to the diagram with the table's panel open. An upload's problems are shown in the panel too. Its code moved from `datamap/` into `admin/` (`diagram.py`, `diagram.yaml`, `templates/home.html`), since it's no longer optional. The old addresses (`/admin/data-map`, `/admin/tables/<table>`) redirect to it.
 - **Upload on the left, download for every table** (Tom, 5 November 2026). The diagram's key and introduction were removed, and its column headings now say which are tables: "Data tables", "Catchments table", "Locations table". Each Excel table has its own box in the left-hand column ("where the data comes from") with an **Upload data** button, which opens the upload (download, edit, upload, recent uploads, any upload waiting to be approved); approving, cancelling or a problem with the file comes back to it (`/admin#upload-<table>`). Clicking any table, Excel or not, shows its details and a **Download as Excel** button (`/admin#<table>`). Only Excel tables can be uploaded. Map shapes (the catchment outline and river line) are left out of downloads: each is thousands of coordinates, no use in Excel, and the longest North Devon outline (22,555 characters) is already two-thirds of what an Excel cell holds, so bigger catchments elsewhere could go over; lists of IDs become comma-separated text, and times are in UK time.
 - **Every table has its own "where the data comes from" box, and a table's panel is only about the table** (Tom, 5 November 2026). Clicking a table shows just its title, its name in the database, its description, **Download as Excel** and its columns; the row count, "one row for each", where it comes from and the Links section were removed. Where its data comes from moved to its box in the left-hand column: one per import command (so EA Classifications and EA RNAGs, both filled by `importer classifications`, share one), and one per other table. The boxes are wide and two lines high, with their button beside "API" (or "Uploaded in Excel"). A downloaded box opens the source's website (`url` in `diagram.yaml`, which must start with https://) and its command (`/admin#from-<table>`, for any of its tables); a housekeeping box opens its note; an Excel table's opens Upload data (`/admin#upload-<table>`). Source names say "EA" rather than "Environment Agency" (only on the admin page: the dashboard's licence credits still say it in full). Catchments stays in the third column, joined by a line to its own box in the top row. Locations has no box on the left: it's the dashboards' list, changed with a database command (see OPERATING.md).
-- **A "Transformation" step between where the data comes from and its tables** (Tom, 5 November 2026), as the diagram's second column, so data can one day arrive in another layout (e.g. a file someone was sent, uploaded as it is) and be changed to fit the table. Every Excel upload is **1 to 1 for now** (a dashed box, "No change, for now"): the file must already be in the table's layout. Each downloaded source's box says "Reshaped" and, when clicked, lists in a few steps what its importer does to the downloads (`transformation` under `filled` in `diagram.yaml`). Housekeeping tables have none. Clicking opens `/admin#transform-<table>`. The wide layout now needs a screen at least 960px wide (it was 860px); narrower ones get the stacked layout. Only the page shows the step so far: the Excel upload code has no transformation in it yet. When the first one is needed, it would go just before `read_upload` in `importers/excel/workbook.py`, with its steps written under `filled` in `diagram.yaml`.
+- **A "Transformation" step between where the data comes from and its tables** (Tom, 5 November 2026; the column was removed on 11 December 2026, as it had become only mapping), as the diagram's second column, so data can one day arrive in another layout (e.g. a file someone was sent, uploaded as it is) and be changed to fit the table. Every Excel upload is **1 to 1 for now** (a dashed box, "No change, for now"): the file must already be in the table's layout. Each downloaded source's box says "Reshaped" and, when clicked, lists in a few steps what its importer does to the downloads (`transformation` under `filled` in `diagram.yaml`). Housekeeping tables have none. Clicking opens `/admin#transform-<table>`. The wide layout now needs a screen at least 960px wide (it was 860px); narrower ones get the stacked layout. Only the page shows the step so far: the Excel upload code has no transformation in it yet. When the first one is needed, it would go just before `read_upload` in `importers/excel/workbook.py`, with its steps written under `filled` in `diagram.yaml`.
 - **The text under the dashboards is laid out as on the original** (Tom, 6 November 2026; `UnderWaterbodyDashboard.jpg`, `UnderCatchmentDashboard.jpg`): an introduction (on the Waterbody Dashboard, in a grey box), bullets, "Understanding the dashboard", then grey sections that open and close (+ / −), the first one open. It's Tom's text, in Location Text (upload 17), with formatting marks added; the Waterbody one is about 13,500 characters, well within an Excel cell's 32,767. **Every hand-written text box now uses the same few Markdown marks** (`publish/text.py`, using the `markdown-it-py` library): bullets (`-` or `•`, two spaces in for a bullet inside a bullet), `**bold**`, `[words](https://…)` links, `## heading`, `### section` (opens and closes), `#### small heading` and `> grey box`; web and email addresses become links by themselves. Nothing else in Markdown is switched on, so typed HTML, file paths and underscores show as typed, and a link that would run a script isn't made. The rules are in Location Text's description on the admin page. **The contact email column was dropped,** as the email is now in the text itself (it was the same address); the automatic "If you have any queries…" sentence went with it. The text under the dashboards is in Arial, as on the original and like the cards at the top.
 - **Datasets is just a table name and its "i" text, uploaded in Excel** (Tom, 6 November 2026). It had a numbered ID, name, description, source, link, date, caveats, "national" and two timestamps, but nothing could fill it (only a database command), and the name and source repeated `schema.yaml` and `diagram.yaml`. Now it's two columns, keyed by the table's name, with one free-text box for whatever the "i" should say. It moved out of Housekeeping into the Excel tables, with its own Upload data box, and its box says it's behind the "i" buttons on every dashboard page. Only 7 of the 17 data tables have an "i" button (EA Classifications, Catchment Ranking, Risk Levels, Habitat & Land Use, Livestock, Phosphate Sources, Sewerage Improvements); a row for any other table is kept but not shown. Changing its primary key needed the schema tool to learn to change keys (`_primary_key_changes` in `db/sync.py`; before, it only warned, and `apply` would have left the table with no key).
 - **Each data table's box lists where it's shown on the dashboards** (Tom, 6 November 2026; taken off again 20 November 2026, as the numbered screenshots do it), so someone looking at a panel (e.g. "Intervention hypothesis") can find the table to update. Each box in the "Data tables" column lists the pages and, as small tags, the panels on them. The same panel name can come from different tables on different pages: "Intervention hypothesis" is River Status Text on the River Status tab, but Location Text on the Catchment Dashboard. The list is `dashboard` in `diagram.yaml`, written page by page in the dashboards' order, so it has to be changed by hand when a panel is added, renamed or moved; a test checks every data table is on it. To make room, the page is wider (up to 1840px, from 1440px) and the Data tables column takes most of the extra. On screens 1600px and wider the panels sit beside the table's name; on narrower ones they go under it, so the page is longer there. The Catchments table (River Information, the map outlines) isn't listed, as it isn't in that column.

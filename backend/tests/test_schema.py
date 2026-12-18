@@ -19,7 +19,8 @@ def test_master_file_is_valid():
     schema = load_schema()
     assert {"catchments", "locations", "datasets"} <= set(schema.metadata.tables)
     assert list(schema.metadata.tables["locations"].columns.keys()) == ["id", "name", "catchment_ids"]
-    assert {"ea_scores", "habitat_land_use"} <= set(schema.data_tables)
+    assert {"ea_facts", "habitat_land_use"} <= set(schema.data_tables)
+    assert {"rating_bands", "rating_values", "livestock_factors", "ea_measures", "ranking_points"} <= set(schema.excel_tables)
     assert "postgis" in schema.extensions
 
 
@@ -186,7 +187,7 @@ def test_duplicate_names_are_rejected(tmp_path):
 
 def test_which_tables_are_filled_by_excel():
     schema = load_schema()
-    assert schema.excel_tables[:3] == ["datasets", "river_status_text", "intervention_types"]  # in the order of schema.yaml
+    assert schema.excel_tables[:3] == ["datasets", "rating_bands", "rating_values"]  # in the order of schema.yaml
     assert {"intervention_waterbodies", "location_text"} <= set(schema.excel_tables)
     assert not {"catchments", "ea_classifications", "storm_overflows"} & set(schema.excel_tables)
     assert schema.metadata.tables["catchments"].info["filled_by"] == "api"
@@ -224,14 +225,14 @@ def test_tables_filled_by_excel_must_suit_an_upload():
         assert expected in problems
 
 
-def test_tables_worked_out_from_a_source_file_say_which():
+def test_tables_filled_from_a_source_file_say_which():
     schema = load_schema()
     assert schema.input_tables == {
-        "waterbody_figures": "waterbody_lookup", "livestock": "apha_livestock", "livestock_pressure": "apha_livestock",
-        "esme_risk_levels": "esme", "habitat_land_use": "habitat",
+        "waterbody_figures": "waterbody_lookup", "livestock": "apha_livestock",
+        "esme_indicators": "esme", "habitat_land_use": "habitat",
         "phosphate_sources": "sagis_phosphate",
         "phosphate_point_diffuse": "sagis_phosphate", "sewerage_improvements": "water_company_plans",
-        "ea_scores": "ea_classification_facts", "ea_thresholds": "ea_classification_facts",
+        "ea_facts": "ea_classification_facts",
     }
     assert not set(schema.input_tables) & set(schema.excel_tables)  # not uploaded 1 to 1 as well
     with pytest.raises(SchemaError) as error:

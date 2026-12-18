@@ -144,17 +144,18 @@ def test_import_fills_the_tables_and_can_be_repeated(engine):
         with engine.begin() as conn:
             catchments.save(conn, schema, found)
 
+    table = schema.metadata.tables["catchments"]
     with engine.connect() as conn:
-        rows = conn.execute(sa.text("""
-            SELECT id, name, round(area_ha::numeric, 2)::float AS area_ha, river_length_km,
-                   ST_SRID(boundary) AS srid, GeometryType(boundary) AS shape, ST_IsValid(boundary) AS valid,
-                   upstream_ids, downstream_ids
-            FROM catchments ORDER BY id
-        """)).all()
+        rows = conn.execute(sa.select(
+            table.c.id, table.c.name, sa.cast(sa.func.round(sa.cast(catchments.area_ha(table.c.boundary), sa.Numeric), 2), sa.Float),
+            table.c.river_length_km, sa.func.ST_SRID(table.c.boundary), sa.func.GeometryType(table.c.boundary),
+            sa.func.ST_IsValid(table.c.boundary), table.c.upstream_ids, table.c.downstream_ids, table.c.neighbour_names,
+        ).order_by(table.c.id)).all()
+    downstream = {"GB108050008110": "Middle River Okement"}
     assert [tuple(r) for r in rows] == [
-        (WEST_OKEMENT, "West Okement", 3174.75, 21.13, 4326, "MULTIPOLYGON", True, [], ["GB108050008110"]),
-        (EAST_OKEMONT, "East Okemont River", 2061.61, 10.232, 4326, "MULTIPOLYGON", True, [], ["GB108050008110"]),
-    ]
+        (WEST_OKEMENT, "West Okement", 3174.75, 21.13, 4326, "MULTIPOLYGON", True, [], ["GB108050008110"], downstream),
+        (EAST_OKEMONT, "East Okemont River", 2061.61, 10.232, 4326, "MULTIPOLYGON", True, [], ["GB108050008110"], downstream),
+    ]  # its area is worked out from its boundary when it's needed, and matches the EA's
 
 
 def test_downloads_are_kept_as_they_were(tmp_path):

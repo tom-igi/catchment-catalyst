@@ -5,6 +5,7 @@
     python -m catalyst.importers storm-overflows
     python -m catalyst.importers river-obstacles
     python -m catalyst.importers postcodes
+    python -m catalyst.importers store-data     (once: see store_data.py)
 
 The database is chosen by the DATABASE_URL environment variable. Everything
 downloaded is kept in RAW_FILES_DIR (default: imports/raw).
@@ -45,6 +46,9 @@ def main(argv: list[str] | None = None) -> int:
         ("postcodes", "import the postcodes inside every imported catchment, from Ordnance Survey's Code-Point Open"),
     ):
         commands.add_parser(name, help=help).add_argument("-y", "--yes", action="store_true", help="don't ask for confirmation")
+    commands.add_parser(
+        "store-data", help="once: move the database to storing data, with the figures worked out when publishing",
+    ).add_argument("-y", "--yes", action="store_true", help="don't ask for confirmation")
     args = parser.parse_args(argv)
 
     if args.command == "catchments":
@@ -66,6 +70,7 @@ def main(argv: list[str] | None = None) -> int:
             "storm-overflows": _import_storm_overflows,
             "river-obstacles": _import_river_obstacles,
             "postcodes": _import_postcodes,
+            "store-data": _store_data,
         }[args.command](engine, yes=args.yes)
     except sa.exc.OperationalError as e:
         print(f"Could not connect to the database: {e.orig}", file=sys.stderr)
@@ -118,7 +123,7 @@ def _import_catchments(engine: sa.Engine, listed: catchments.CatchmentList, yes:
         catchments.save(conn, schema, found)
         table = schema.metadata.tables["catchments"]
         rows = conn.execute(
-            sa.select(table.c.id, table.c.name, table.c.area_ha, table.c.river_length_km)
+            sa.select(table.c.id, table.c.name, catchments.area_ha(table.c.boundary).label("area_ha"), table.c.river_length_km)
             .where(table.c.id.in_(ids)).order_by(table.c.id)
         ).all()
 
@@ -192,18 +197,13 @@ def _import_storm_overflows(engine: sa.Engine, yes: bool) -> int:
     for download in downloads:
         found = [r for r in rows if r["year"] == download.year]
         print(f"  {download.year}: {len(found):>4} overflow(s) into {len({r['catchment_id'] for r in found})} catchment(s)")
-    risks = storm_overflows.pressure(rows, catchment_ids)
-    if risks:
-        levels = [name for _, name in storm_overflows.PRESSURE] + [storm_overflows.LOWEST_PRESSURE]
-        counts = ", ".join(f"{n} {level}" for level in levels if (n := sum(r["pressure"] == level for r in risks)))
-        print(f"\nand each catchment's Untreated Sewage risk, from {risks[0]['year']}'s spill hours: {counts}.")
     if not yes and not _confirm("\nReplace them? [y/N] "):
         print("Nothing has been imported.")
         return 1
 
     raw_dir = storm_overflows.save_raw_files(downloads, Path(os.environ.get("RAW_FILES_DIR", "imports/raw")))
     with engine.begin() as conn:
-        storm_overflows.save(conn, schema, rows, catchment_ids)
+        storm_overflows.save(conn, schema, rows)
     print(f"\nDone. The downloaded files are kept in {raw_dir}")
     return 0
 
@@ -280,6 +280,32 @@ def _import_postcodes(engine: sa.Engine, yes: bool) -> int:
     with engine.begin() as conn:
         postcodes.save(conn, schema, rows)
     print(f"\nDone. The downloaded file is kept in {raw_dir}")
+    return 0
+
+
+def _store_data(engine: sa.Engine, yes: bool) -> int:
+    from catalyst.importers.excel import UploadError
+
+    from . import store_data
+
+    schema = load_schema()
+    print("This moves the database to storing data, with the figures worked out when publishing:\n")
+    for line in store_data.preview(engine, schema):
+        print(f"  {line}")
+    if not yes and not _confirm("\nBack the database up first (OPERATING.md). Go ahead? [y/N] "):
+        print("Nothing has been changed.")
+        return 1
+    try:
+        done = store_data.run(engine, schema)
+    except UploadError as e:
+        print("\nNothing has been changed, because a file can't be read the new way:", file=sys.stderr)
+        for problem in e.problems:
+            print(f"  - {problem}", file=sys.stderr)
+        return 1
+    print("\nDone:")
+    for line in done:
+        print(f"  {line}")
+    print("\nPublish to put the dashboards, worked out the new way, online: docker compose run --rm publish")
     return 0
 
 

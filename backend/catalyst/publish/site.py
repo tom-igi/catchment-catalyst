@@ -50,7 +50,7 @@ import yaml
 from jinja2 import Environment, FileSystemLoader, StrictUndefined, select_autoescape
 
 from .collect import Location, PublishProblem
-from .figures import Figures, measured
+from .figures import Figures, measured_text
 from .text import boxes, formatted
 
 HERE = Path(__file__).parent
@@ -230,7 +230,7 @@ def _environment() -> Environment:
     )
     env.filters.update(
         show=_show, sort_value=_sort_value, number=_number, hours=_hours, status_class=_status_class,
-        formatted=formatted, risk_class=_risk_class, anchor=_anchor, measured=measured,
+        formatted=formatted, risk_class=_risk_class, anchor=_anchor, measured=measured_text,
         boxes=boxes, pounds=_pounds, about_pounds=_about_pounds,
     )
     return env
